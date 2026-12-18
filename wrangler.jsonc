@@ -6,7 +6,7 @@
   "compatibility_flags": ["nodejs_compat"],
   // Builds the web app first, so `npx wrangler deploy` from the repo root is
   // all Cloudflare (or you) need to run.
-  "build": { "command": "npm run build", "cwd": "." },
+  "build": { "command": "npm run build" },
   // The web app is built into apps/web/dist and served by this same Worker.
   "assets": {
     "directory": "apps/web/dist",
