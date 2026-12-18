@@ -1,0 +1,30 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "touvan-shop",
+  "main": "apps/api/src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  // Builds the web app first, so `npx wrangler deploy` from the repo root is
+  // all Cloudflare (or you) need to run.
+  "build": { "command": "npm run build" },
+  // The web app is built into apps/web/dist and served by this same Worker.
+  "assets": {
+    "directory": "apps/web/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Hourly: tell the owner about COD parcels still not Completed 1 day after
+  // "received by buyer".
+  "triggers": { "crons": ["0 * * * *"] },
+  "vars": {
+    "SUPABASE_URL": "https://oqqnrzpcgeawqntiipke.supabase.co",
+    "SUPABASE_ANON_KEY": "sb_publishable_JEKw8yj5O93NfQVihKP3Zg_lWYzNQYJ"
+  },
+  // Secrets, set with `npx wrangler secret put NAME`, never in this file:
+  //   SUPABASE_SERVICE_ROLE_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+  // Served on the shop's own domain. jongkalab.com must be a zone in the same
+  // Cloudflare account; Cloudflare then creates the DNS record and certificate.
+  "routes": [{ "pattern": "shop.jongkalab.com", "custom_domain": true }],
+  "observability": { "enabled": true }
+}

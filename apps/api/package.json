@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "build": "cd ../.. && npm run build",
+    "dev": "wrangler dev -c ../../wrangler.jsonc",
+    "deploy": "wrangler deploy -c ../../wrangler.jsonc",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
