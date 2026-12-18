@@ -53,7 +53,7 @@ export function ScanScreen() {
             <div className="small">{t('cost')}: <b className="num">{formatKip(found.device.landed_cost)}</b></div>
           )}
           {found.device.status === 'intake' && <IntakeForm imei={found.device.imei} onDone={done} />}
-          {(found.device.status === 'in_stock' || found.device.status === 'reserved') && <SellForm imei={found.device.imei} onDone={done} />}
+          {(found.device.status === 'in_stock' || found.device.status === 'reserved') && <SellForm imei={found.device.imei} salePrice={found.device.sale_price ?? null} floorPrice={found.device.floor_price ?? null} onDone={done} />}
           <MoveForm device={found.device} onDone={done} />
           <ol className="events small muted">
             {found.events.map((e, i) => (
@@ -66,9 +66,12 @@ export function ScanScreen() {
   );
 }
 
-function SellForm({ imei, onDone }: { imei: string; onDone: (m: string) => void }) {
+function SellForm({ imei, salePrice, floorPrice, onDone }: { imei: string; salePrice: number | null; floorPrice: number | null; onDone: (m: string) => void }) {
   const { t } = useApp();
-  const [price, setPrice] = useState('');
+  // Filled in with the model's usual price; staff may change it, never below the lowest price.
+  const [price, setPrice] = useState(salePrice != null ? salePrice.toLocaleString('en-US') : '');
+  const kip = Number(price.replace(/\D/g, '')) || 0;
+  const tooLow = floorPrice != null && kip > 0 && kip < floorPrice;
   const [payment, setPayment] = useState<PaymentType>('cash');
   const [phone, setPhone] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -77,14 +80,18 @@ function SellForm({ imei, onDone }: { imei: string; onDone: (m: string) => void 
       e.preventDefault();
       setErr(null);
       try {
-        await api.sellWalkIn({ imei, price: Number(price.replace(/\D/g, '')), payment, customer: phone ? { phone } : undefined });
+        await api.sellWalkIn({ imei, price: kip, payment, customer: phone ? { phone } : undefined });
         onDone(`${t('sell')} ✓`);
       } catch (x) { setErr((x as Error).message); }
     }}>
       <h2>{t('sell')}</h2>
       <label className="field"><span>{t('price')}</span>
-        <input inputMode="numeric" required value={price} onChange={(e) => setPrice(e.target.value)} />
+        <input inputMode="numeric" required value={price} aria-invalid={tooLow}
+          onChange={(e) => { const d = e.target.value.replace(/\D/g, ''); setPrice(d ? Number(d).toLocaleString('en-US') : ''); }} />
       </label>
+      {floorPrice != null && (
+        <span className={tooLow ? 'small late' : 'small muted'}>{t('floorPrice')}: <b className="num">{formatKip(floorPrice)}</b></span>
+      )}
       <div className="segmented two">
         <button type="button" className={payment === 'cash' ? 'on' : ''} onClick={() => setPayment('cash')}>{t('cash')}</button>
         <button type="button" className={payment === 'transfer' ? 'on' : ''} onClick={() => setPayment('transfer')}>{t('transfer')}</button>
@@ -92,7 +99,7 @@ function SellForm({ imei, onDone }: { imei: string; onDone: (m: string) => void 
       <label className="field"><span>Tel</span>
         <input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
       </label>
-      <button className="btn primary">{t('sell')}</button>
+      <button className="btn primary" disabled={tooLow}>{t('sell')}</button>
       {err && <p className="error">{err}</p>}
     </form>
   );

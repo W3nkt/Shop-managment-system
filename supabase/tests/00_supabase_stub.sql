@@ -14,3 +14,10 @@ create or replace function auth.jwt() returns jsonb language sql stable as $$
 create or replace function auth.uid() returns uuid language sql stable as $$
   select nullif(auth.jwt() ->> 'sub', '')::uuid $$;
 grant execute on function auth.jwt(), auth.uid() to anon, authenticated, service_role;
+create schema if not exists storage;
+grant usage on schema storage to anon, authenticated, service_role;
+create table if not exists storage.buckets (id text primary key, name text, public boolean,
+  file_size_limit bigint, allowed_mime_types text[]);
+create table if not exists storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
+alter table storage.objects enable row level security;
+grant select, insert, update, delete on storage.objects to authenticated;
