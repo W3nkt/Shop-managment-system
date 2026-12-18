@@ -16,7 +16,7 @@ function DaysLeft({ days, short }: { days: number | null; short?: boolean }) {
 
 // ---------------------------------------------------------------- all branches (super admin)
 export function BranchesScreen({ onBack, onOpen }: { onBack: () => void; onOpen: (id: string | null) => void }) {
-  const { t } = useApp();
+  const { t, refreshMe } = useApp();
   const list = useLoad(() => api.branchOverview(), []);
   const [name, setName] = useState('');
   const [err, setErr] = useState<string | null>(null);
@@ -52,6 +52,7 @@ export function BranchesScreen({ onBack, onOpen }: { onBack: () => void; onOpen:
         try {
           const r = await api.addBranch({ name });
           setName('');
+          await refreshMe();
           onOpen(r.branch.id);
         } catch (x) { setErr((x as Error).message); }
       }}>
@@ -83,7 +84,7 @@ const TEXT_FIELDS = ['name', 'address', 'phone', 'map_url', 'opening_hours', 'wh
 type TextField = (typeof TEXT_FIELDS)[number];
 
 function BranchForm({ b, onSaved }: { b: BranchDetail; onSaved: () => void }) {
-  const { t } = useApp();
+  const { t, refreshMe } = useApp();
   const [f, setF] = useState(() => ({
     ...Object.fromEntries(TEXT_FIELDS.map((k) => [k, b[k] ?? ''])) as Record<TextField, string>,
     landlord: b.landlord ?? '', contract_start: b.contract_start ?? '', contract_end: b.contract_end ?? '',
@@ -133,6 +134,7 @@ function BranchForm({ b, onSaved }: { b: BranchDetail; onSaved: () => void }) {
         });
         setMsg({ ok: true, text: t('saved') });
         onSaved();
+        await refreshMe();
       } catch (x) { setMsg({ ok: false, text: (x as Error).message }); } finally { setBusy(false); }
     }}>
       <section className="card">

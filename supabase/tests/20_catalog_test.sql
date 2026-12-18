@@ -11,6 +11,11 @@ update products set sale_price = 25000000 where model = 'iPhone 16' and colour =
 select pg_temp.check((select sale_price from products where model = 'iPhone 16' and colour = 'Teal') = 25000000, 'branch admin changes the price');
 insert into suppliers (name) values ('Second Supplier');
 select pg_temp.check(exists (select 1 from suppliers where name = 'Second Supplier'), 'branch admin adds a supplier');
+do $$ begin
+  insert into products (model, storage_gb, colour, condition) values ('iPhone 16', 128, 'Teal', 'new');
+  raise exception 'should not get here';
+exception when unique_violation then raise notice 'ok: same model with no region is not added twice';
+end $$;
 
 reset role; select pg_temp.as_user(3); set role authenticated;
 do $$ begin

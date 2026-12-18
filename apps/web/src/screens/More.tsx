@@ -18,9 +18,20 @@ export function MoreScreen() {
   const admin = seesMoney(me.role);
   const role = me.role === 'super_admin' ? t('superAdmin') : me.role === 'branch_admin' ? t('branchAdmin') : t('staffRole');
 
+  // Receive stays mounted under Add a model, so an unsaved purchase is not lost.
+  const underReceive = page?.name === 'addModel' && stack[stack.length - 2]?.name === 'receive';
+  if (page?.name === 'receive' || underReceive) {
+    return (
+      <>
+        <div hidden={underReceive} style={{ display: underReceive ? 'none' : 'contents' }}>
+          <ReceiveScreen active={!underReceive} onBack={back} onAddModel={() => go({ name: 'addModel' })} />
+        </div>
+        {underReceive && <AddModelScreen onBack={back} onDone={back} />}
+      </>
+    );
+  }
   if (page?.name === 'models') return <ModelsScreen onBack={back} onAdd={() => go({ name: 'addModel' })} />;
   if (page?.name === 'addModel') return <AddModelScreen onBack={back} onDone={back} />;
-  if (page?.name === 'receive') return <ReceiveScreen onBack={back} onAddModel={() => go({ name: 'addModel' })} />;
   if (page?.name === 'suppliers') return <SuppliersScreen onBack={back} />;
   if (page?.name === 'branches') return <BranchesScreen onBack={back} onOpen={(id) => go({ name: 'branch', id })} />;
   if (page?.name === 'branch') {

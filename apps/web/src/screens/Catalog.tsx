@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   formatKip, isValidImei, landedCosts, normalizeImei, seesMoney,
   type Condition, type Currency, type Product,
@@ -27,6 +27,11 @@ const reformat = (s: string) => (s.replace(/\D/g, '') ? Number(s.replace(/\D/g, 
 
 function conditionLabel(t: ReturnType<typeof useApp>['t'], c: Condition) {
   return c === 'new' ? t('condNew') : c === 'open_box' ? t('condOpenBox') : t('condUsed');
+}
+
+/** Name with region and condition, so variants of one model can be told apart. */
+export function variantName(t: ReturnType<typeof useApp>['t'], p: Product) {
+  return `${p.name}${p.region_code ? ` ${p.region_code}` : ''} · ${conditionLabel(t, p.condition)}`;
 }
 
 // ---------------------------------------------------------------- models & prices
@@ -176,9 +181,12 @@ export function AddModelScreen({ onBack, onDone }: { onBack: () => void; onDone:
 type Line = { product_id: string; price: string; imeis: string };
 const parseImeis = (s: string) => [...new Set(s.split(/[\s,;]+/).map(normalizeImei).filter(Boolean))];
 
-export function ReceiveScreen({ onBack, onAddModel }: { onBack: () => void; onAddModel: () => void }) {
+/** Stays mounted while Add a model is open on top (active=false), so the draft is kept. */
+export function ReceiveScreen({ onBack, onAddModel, active = true }: { onBack: () => void; onAddModel: () => void; active?: boolean }) {
   const { t, me, branch } = useApp();
-  const products = useLoad(() => api.products(), []);
+  const products = useLoad(() => (active ? api.products() : Promise.resolve(null)), [active]);
+  const [productList, setProductList] = useState<Product[]>([]);
+  useEffect(() => { if (products.data) setProductList(products.data.products); }, [products.data]);
   const suppliers = useLoad(() => api.suppliers(), []);
   const [toBranch, setToBranch] = useState<string>(branch ?? me.branch_id ?? '');
   const [supplier, setSupplier] = useState('');
@@ -274,7 +282,7 @@ export function ReceiveScreen({ onBack, onAddModel }: { onBack: () => void; onAd
               <label className="field grow"><span>{t('model')}</span>
                 <select required value={l.product_id} onChange={(e) => setLine(i, { product_id: e.target.value })}>
                   <option value="">{t('pickModel')}</option>
-                  {products.data?.products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  {productList.map((p) => <option key={p.id} value={p.id}>{variantName(t, p)}</option>)}
                 </select>
               </label>
               {lines.length > 1 && (

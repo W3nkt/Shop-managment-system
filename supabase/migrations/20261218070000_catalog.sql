@@ -4,6 +4,11 @@
 -- but never below floor_price).
 alter table products add column sale_price bigint check (sale_price >= 0);
 
+-- A blank region is one variant, not a new one each time.
+alter table products drop constraint if exists products_model_storage_gb_colour_region_code_condition_key;
+alter table products add constraint products_variant_key
+  unique nulls not distinct (model, storage_gb, colour, region_code, condition);
+
 -- Branch admins add models and suppliers too, since they receive stock.
 -- Deleting stays with the super admin (super_write).
 create policy admin_insert on products for insert to authenticated with check (sees_money());
