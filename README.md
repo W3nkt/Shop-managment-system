@@ -42,7 +42,7 @@ phone is tracked by its IMEI from the supplier invoice to the customer.
 
    In Authentication > Providers, keep Email on (sign-in uses a 6-digit code).
    In Authentication > Email Templates > Magic Link, include `{{ .Token }}` so the email shows the code.
-2. **Cloudflare**: in `apps/api/wrangler.jsonc` set `SUPABASE_URL` and `SUPABASE_ANON_KEY`
+2. **Cloudflare**: in `wrangler.jsonc` (repo root) set `SUPABASE_URL` and `SUPABASE_ANON_KEY`
    (Supabase > Project Settings > API). Then:
 
    ```

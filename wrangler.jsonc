@@ -1,12 +1,15 @@
 {
-  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "touvan-shop",
-  "main": "src/index.ts",
+  "main": "apps/api/src/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  // The web app is built into ../web/dist and served by this same Worker.
+  // Builds the web app first, so `npx wrangler deploy` from the repo root is
+  // all Cloudflare (or you) need to run.
+  "build": { "command": "npm run build" },
+  // The web app is built into apps/web/dist and served by this same Worker.
   "assets": {
-    "directory": "../web/dist",
+    "directory": "apps/web/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
