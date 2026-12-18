@@ -15,8 +15,8 @@
   // "received by buyer".
   "triggers": { "crons": ["0 * * * *"] },
   "vars": {
-    "SUPABASE_URL": "https://YOUR-PROJECT.supabase.co",
-    "SUPABASE_ANON_KEY": "YOUR-PUBLISHABLE-KEY"
+    "SUPABASE_URL": "https://oqqnrzpcgeawqntiipke.supabase.co",
+    "SUPABASE_ANON_KEY": "sb_publishable_JEKw8yj5O93NfQVihKP3Zg_lWYzNQYJ"
   },
   // Secrets, set with `npx wrangler secret put NAME`, never in this file:
   //   SUPABASE_SERVICE_ROLE_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID

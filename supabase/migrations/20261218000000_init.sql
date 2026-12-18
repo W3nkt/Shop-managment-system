@@ -934,7 +934,9 @@ create policy admin_read on cod_settlement_items for select to authenticated
 
 -- Functions: callable by signed-in users (each checks membership and branch
 -- itself), except the alert helpers, which only the server's service role may call.
-revoke execute on all functions in schema public from public, anon;
+-- Supabase grants execute on new functions to anon and authenticated by default,
+-- so take it away from both and grant back only the list below.
+revoke execute on all functions in schema public from public, anon, authenticated;
 grant execute on function my_profile(), change_status(text, device_status, text),
   transfer_device(text, uuid, text), receive_purchase(jsonb),
   check_intake(text, boolean, boolean, int, text, text),
