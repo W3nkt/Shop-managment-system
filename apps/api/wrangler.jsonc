@@ -1,6 +1,6 @@
 {
   "$schema": "../../node_modules/wrangler/config-schema.json",
-  "name": "iphone-stock",
+  "name": "touvang-shop",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -20,7 +20,8 @@
   },
   // Secrets, set with `npx wrangler secret put NAME`, never in this file:
   //   SUPABASE_SERVICE_ROLE_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
-  // To serve it on your domain add, for example:
-  // "routes": [{ "pattern": "stock.jongkalab.com", "custom_domain": true }],
+  // Served on the shop's own domain. jongkalab.com must be a zone in the same
+  // Cloudflare account; Cloudflare then creates the DNS record and certificate.
+  "routes": [{ "pattern": "shop.jongkalab.com", "custom_domain": true }],
   "observability": { "enabled": true }
 }

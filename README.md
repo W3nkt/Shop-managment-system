@@ -53,9 +53,11 @@ phone is tracked by its IMEI from the supplier invoice to the customer.
    ```
 3. **Web app settings**: copy `apps/web/.env.example` to `apps/web/.env.local` and fill in the same Supabase URL and key.
 4. **Deploy**: `npm run deploy` (builds the web app and deploys the Worker).
-5. **Domain (Hostinger)**: add the domain to Cloudflare, change its nameservers at Hostinger
-   to the two Cloudflare gives you, then add a `routes` entry in `wrangler.jsonc`
-   (for example `stock.yourdomain.com`) and deploy again.
+5. **Domain**: the app is served at `shop.jongkalab.com` (the `routes` entry in
+   `wrangler.jsonc`). `jongkalab.com` must be a zone in the same Cloudflare account
+   (if it is still on Hostinger DNS, add it to Cloudflare and change the nameservers
+   at Hostinger to the two Cloudflare gives you). Cloudflare creates the DNS record
+   and certificate on deploy.
 
 ## Develop
 
