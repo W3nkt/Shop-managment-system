@@ -1,0 +1,13 @@
+{
+  "name": "iphone-stock",
+  "private": true,
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "dev:web": "npm -w apps/web run dev",
+    "dev:api": "npm -w apps/api run dev",
+    "build": "npm -w apps/web run build",
+    "test": "npm -w packages/shared test",
+    "typecheck": "npm -w packages/shared run typecheck && npm -w apps/api run typecheck && npm -w apps/web run typecheck",
+    "deploy": "npm run build && npm -w apps/api run deploy"
+  }
+}

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Runs the migration and the flow test on a throwaway database.
+# Needs a local Postgres: PGHOST/PGPORT/PGUSER as usual.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+db="stock_test_$$"
+createdb "$db"
+trap 'dropdb "$db"' EXIT
+psql -q -v ON_ERROR_STOP=1 -d "$db" -f "$here/00_supabase_stub.sql"
+for f in "$here"/../migrations/*.sql; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f "$f"; done
+psql -q -v ON_ERROR_STOP=1 -d "$db" -f "$here/10_flow_test.sql"
