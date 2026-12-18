@@ -41,7 +41,7 @@ export function App() {
     );
   if (!me) return <div className="center muted">…</div>;
   return (
-    <AppProvider me={me}>
+    <AppProvider me={me} refreshMe={() => api.me().then(setMe)}>
       <Shell />
     </AppProvider>
   );

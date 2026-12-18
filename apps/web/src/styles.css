@@ -118,3 +118,16 @@ button, input, select { font: inherit; color: inherit; }
   .screen > .header, .screen > .segmented, .screen > .search, .screen > .chips, .screen > p, .screen > form, .screen > .list { grid-column: 1 / -1; }
   .tabbar { padding-left: calc((100vw - 1040px) / 2); padding-right: calc((100vw - 1040px) / 2); }
 }
+
+/* Admin pages */
+.iconbtn { display: grid; place-items: center; width: 40px; height: 40px; margin-left: -10px; border: 0; background: none; color: var(--text); cursor: pointer; border-radius: 10px; }
+.rowbtn { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 0; background: none; color: inherit; padding: 0; cursor: pointer; font: inherit; }
+button.card.rowbtn { background: var(--surface); padding: 12px 14px; flex-direction: row; gap: 10px; text-align: left; }
+.menu { padding: 4px 16px; gap: 0; }
+.menu .line { min-height: 48px; padding: 0; border-bottom: 1px solid var(--line); }
+.menu .line:last-child { border-bottom: 0; }
+.segmented.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.field textarea { width: 100%; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: var(--text); font-size: 14px; resize: vertical; }
+.field textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.filebtn { display: inline-flex; align-items: center; }
+.hint { font-size: 12.5px; color: var(--muted); }

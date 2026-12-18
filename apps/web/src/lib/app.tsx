@@ -9,11 +9,13 @@ interface AppCtx {
   /** Branch being looked at: null = all branches (super admin only). */
   branch: string | null;
   setBranch: (b: string | null) => void;
+  /** Fetch the profile again, e.g. after a branch is added or renamed. */
+  refreshMe: () => Promise<void>;
 }
 
 const Ctx = createContext<AppCtx | null>(null);
 
-export function AppProvider({ me, children }: { me: Me; children: ReactNode }) {
+export function AppProvider({ me, refreshMe, children }: { me: Me; refreshMe: () => Promise<void>; children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => (localStorage.getItem('lang') as Lang) || 'lo');
   const [branch, setBranch] = useState<string | null>(me.role === 'super_admin' ? null : me.branch_id);
   const setLang = (l: Lang) => {
@@ -24,7 +26,7 @@ export function AppProvider({ me, children }: { me: Me; children: ReactNode }) {
     document.documentElement.lang = lang;
   }, [lang]);
   return (
-    <Ctx.Provider value={{ me, lang, setLang, t: (k) => tr(lang, k), branch, setBranch }}>{children}</Ctx.Provider>
+    <Ctx.Provider value={{ me, lang, setLang, t: (k) => tr(lang, k), branch, setBranch, refreshMe }}>{children}</Ctx.Provider>
   );
 }
 

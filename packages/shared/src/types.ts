@@ -38,6 +38,8 @@ export interface Device {
   received_at: string;
   days_in_stock: number;
   landed_cost?: number | null; // admins only
+  sale_price?: number | null; // usual selling price of the model
+  floor_price?: number | null; // lowest price staff may sell at
 }
 
 export interface BranchRow {
@@ -90,6 +92,29 @@ export interface CodParcel {
   late: boolean;
 }
 
+export type Condition = 'new' | 'open_box' | 'used';
+
+export interface Product {
+  id: string;
+  model: string;
+  storage_gb: number;
+  colour: string;
+  region_code: string | null;
+  condition: Condition;
+  name: string;
+  sale_price: number | null; // usual selling price, kip
+  floor_price: number | null; // staff cannot sell below this
+  min_stock: number;
+}
+export type NewProduct = Omit<Product, 'id' | 'name'>;
+
+export interface Supplier {
+  id: string;
+  name: string;
+  country: string;
+  phone: string | null;
+}
+
 export interface NewPurchase {
   branch_id?: string; // required for the super admin
   supplier_id: string;
@@ -99,4 +124,37 @@ export interface NewPurchase {
   fx_to_kip: number; // 1 for LAK
   shipping_cost: number; // in the purchase currency
   lines: { product_id: string; unit_price: number; imeis: string[] }[];
+}
+
+/** A branch as the super admin sees it, with its contract. */
+export interface BranchDetail {
+  id: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+  active: boolean;
+  created_at: string;
+  map_url: string | null;
+  opening_hours: string | null;
+  whatsapp: string | null;
+  facebook: string | null;
+  telegram_chat_id: string | null;
+  landlord: string | null;
+  contract_start: string | null; // YYYY-MM-DD
+  contract_end: string | null;
+  rent_monthly: number | null; // kip
+  deposit: number | null;
+  contract_file: string | null; // path in the private "contracts" bucket
+  people: number;
+  ready: number;
+  contract_days_left: number | null;
+}
+
+/** Someone with access to a branch, or invited and not signed in yet. */
+export interface Person {
+  email: string;
+  name: string | null;
+  role: Role;
+  user_id: string | null;
+  signed_in: boolean;
 }

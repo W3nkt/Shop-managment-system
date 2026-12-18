@@ -8,4 +8,4 @@ createdb "$db"
 trap 'dropdb "$db"' EXIT
 psql -q -v ON_ERROR_STOP=1 -d "$db" -f "$here/00_supabase_stub.sql"
 for f in "$here"/../migrations/*.sql; do psql -q -v ON_ERROR_STOP=1 -d "$db" -f "$f"; done
-psql -q -v ON_ERROR_STOP=1 -d "$db" -f "$here/10_flow_test.sql"
+cat "$here/10_flow_test.sql" "$here/20_catalog_test.sql" | psql -q -v ON_ERROR_STOP=1 -d "$db"
