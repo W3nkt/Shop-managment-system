@@ -92,6 +92,7 @@ begin
   delete from profiles where email = v_email;
 end $$;
 
+revoke execute on function branch_overview(), branch_people(uuid), remove_person(text) from public, anon;
 grant execute on function branch_overview(), branch_people(uuid), remove_person(text) to authenticated;
 
 -- ---------------------------------------------------------------- contract files
