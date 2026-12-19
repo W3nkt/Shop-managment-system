@@ -1,107 +1,163 @@
-import { useEffect, useRef, useState } from 'react';
-import { formatKip, isValidImei, normalizeImei, seesMoney, DEVICE_TRANSITIONS, type Device, type PaymentType } from '@stock/shared';
+import { useEffect, useState } from 'react';
+import {
+  ArrowRight, Banknote, BatteryMedium, Camera, ClipboardCheck, History, Hourglass, LoaderCircle, ScanBarcode, Search, Store, Tag, Truck,
+} from 'lucide-react';
+import {
+  DEVICE_STATUSES, DEVICE_TRANSITIONS, formatKip, isValidImei, normalizeImei, seesMoney, type Device, type DeviceSale, type DeviceStatus,
+} from '@stock/shared';
 import { api } from '../lib/supabase';
-import { useApp } from '../lib/app';
-import { Header } from '../App';
+import { dateTime, useApp } from '../lib/app';
+import { ageTone, conditionKey, STATUS_META } from '../lib/status';
+import { Alert, Badge, CardHead, CopyButton, EmptyState, Field, PageHeader, Segmented, StatusPill, toast } from '../components/ui';
+import { PhoneArt } from '../components/PhoneArt';
+import { Select } from '../components/Select';
+import { ScannerModal } from '../components/Scanner';
+import { billCodeIn, billNumberIn } from '../lib/bill';
+import { ReturnForm, SaleCard, SellForm } from './Sell';
+import { OpenClaimsCard, WarrantyPanel } from './Warranty';
 
-type Found = { device: Device; events: { from_status: string | null; to_status: string; at: string; note: string | null }[] };
+type Found = { device: Device; events: { from_status: string | null; to_status: string; at: string; note: string | null }[]; sale: DeviceSale | null };
+const isStatus = (s: string | null): s is DeviceStatus => !!s && (DEVICE_STATUSES as readonly string[]).includes(s);
 
-// Scan an IMEI with the camera (or a USB scanner / typing), then act on that phone.
-export function ScanScreen() {
-  const { t, me } = useApp();
-  const [imei, setImei] = useState('');
+// Find a phone by IMEI (camera, USB scanner or typing) and act on it, or check
+// a bill when a buyer claims the warranty (its QR code or its number).
+export function ScanScreen({ imei: fromRoute, bill: billRoute }: { imei: string | null; bill: string | null }) {
+  const { t, me, lang } = useApp();
+  const [imei, setImei] = useState(fromRoute ?? billRoute ?? '');
   const [found, setFound] = useState<Found | null>(null);
-  const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [bill, setBill] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
   const [camera, setCamera] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [printNext, setPrintNext] = useState(false);
+  const money = seesMoney(me.role);
 
   async function lookup(raw: string) {
-    const v = normalizeImei(raw);
-    setImei(v);
     setFound(null);
-    setMsg(null);
-    if (!isValidImei(v)) return setMsg({ kind: 'error', text: t('invalidImei') });
+    setErr(null);
+    // A receipt's QR (or link), or a bill number typed by hand: the warranty check.
+    const v = normalizeImei(raw);
+    const code = billCodeIn(raw) ?? (v.length === 15 ? null : billNumberIn(raw));
+    if (code) {
+      setImei(code);
+      setBill(code);
+      history.replaceState(null, '', `#/w/${code}`);
+      return;
+    }
+    setBill(null);
+    setImei(v);
+    if (!isValidImei(v)) return setErr(v.length === 15 ? t('invalidImei') : t('notImeiOrBill'));
+    history.replaceState(null, '', `#/scan/${v}`);
+    setBusy(true);
     try {
       setFound(await api.device(v));
     } catch (e) {
-      setMsg({ kind: 'error', text: (e as Error).message });
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
     }
   }
+  useEffect(() => {
+    if (fromRoute) lookup(fromRoute);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromRoute]);
+  useEffect(() => {
+    if (billRoute) lookup(billRoute);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [billRoute]);
+
   const done = async (text: string) => {
-    setMsg({ kind: 'ok', text });
+    toast(text);
     await lookup(imei);
   };
+  const d = found?.device;
 
   return (
     <>
-      <Header title={t('scan')} />
-      <form className="row gap" onSubmit={(e) => { e.preventDefault(); lookup(imei); }}>
-        <input className="search grow mono" inputMode="numeric" autoFocus placeholder={t('scanImei')} value={imei}
-          onChange={(e) => setImei(e.target.value)} aria-label={t('scanImei')} />
-        <button className="btn primary">OK</button>
-      </form>
-      {'BarcodeDetector' in window && (
-        <button className="btn ghost" onClick={() => setCamera((c) => !c)}>{t('scan')} · camera</button>
-      )}
-      {camera && <Camera onCode={(c) => { setCamera(false); lookup(c); }} />}
-      {msg && <p className={msg.kind === 'ok' ? 'okmsg' : 'error'}>{msg.text}</p>}
+      <PageHeader title={t('scan')} subtitle={t('scanSubtitle')} />
+      <div className="grid-main">
+        <div className="stack">
+          <section className="card">
+            <form className="row gap-s" onSubmit={(e) => { e.preventDefault(); lookup(imei); }}>
+              <div className="control searchbar with-icon grow">
+                <ScanBarcode className="control-icon" size={20} aria-hidden />
+                <input className="mono" inputMode="numeric" autoFocus={!fromRoute && !billRoute} placeholder={t('scanImeiOrBill')} value={imei}
+                  autoComplete="off" onChange={(e) => setImei(e.target.value)} aria-label={t('scanImeiOrBill')} enterKeyHint="search" />
+              </div>
+              <button className="btn primary lg" disabled={busy} aria-label={t('find')}>
+                {busy ? <LoaderCircle className="spin" size={18} /> : <Search size={18} />} <span className="hide-sm">{t('find')}</span>
+              </button>
+            </form>
+            <button type="button" className="btn lg block" onClick={() => setCamera(true)}><Camera size={20} /> {t('useCamera')}</button>
+          </section>
+          <ScannerModal open={camera} accept="bill" onClose={() => setCamera(false)} onCode={(c) => { setCamera(false); lookup(c); }} />
+          {err && <Alert>{err}</Alert>}
+          {bill && <WarrantyPanel key={bill} code={bill} onOpenPhone={lookup} />}
 
-      {found && (
-        <section className="card">
-          <div className="row between"><b>{found.device.product_name}</b><span className="chip on">{found.device.status.replace(/_/g, ' ')}</span></div>
-          <div className="small muted mono">{found.device.imei} · {found.device.branch_name}</div>
-          {seesMoney(me.role) && found.device.landed_cost != null && (
-            <div className="small">{t('cost')}: <b className="num">{formatKip(found.device.landed_cost)}</b></div>
+          {d && found && (
+            <section className="card">
+              <div className="found-head">
+                <span className="model-art"><PhoneArt model={d.product_name} colour={d.product_name} size={64} /></span>
+                <div className="grow" style={{ minWidth: 0 }}>
+                  <h2 style={{ fontSize: 18 }}>{d.product_name}</h2>
+                  <div className="row gap-xs muted small"><span className="mono">{d.imei}</span><CopyButton text={d.imei} /></div>
+                  <div className="row gap-s wrap" style={{ marginTop: 6 }}>
+                    <StatusPill status={d.status} />
+                    <Badge>{t(conditionKey(d.condition))}</Badge>
+                  </div>
+                </div>
+              </div>
+              <div className="kv">
+                <div className="mini-stat"><span><Store size={13} /> {t('branch')}</span><b>{d.branch_name}</b></div>
+                <div className="mini-stat"><span><Hourglass size={13} /> {t('daysInStock')}</span><b className={ageTone(d.days_in_stock) === 'neutral' ? undefined : `t-${ageTone(d.days_in_stock)}`}>{d.days_in_stock}</b></div>
+                {d.sale_price != null && <div className="mini-stat"><span><Tag size={13} /> {t('salePrice')}</span><b>{formatKip(d.sale_price, true)}</b></div>}
+                {money && d.landed_cost != null && <div className="mini-stat"><span><Banknote size={13} /> {t('cost')}</span><b>{formatKip(d.landed_cost, true)}</b></div>}
+                {d.battery_health != null && <div className="mini-stat"><span><BatteryMedium size={13} /> {t('battery')}</span><b>{d.battery_health}%</b></div>}
+                {d.grade && <div className="mini-stat"><span>{t('grade')}</span><b>{d.grade}</b></div>}
+              </div>
+              {d.status === 'intake' && <IntakeForm imei={d.imei} onDone={done} />}
+              {(d.status === 'in_stock' || d.status === 'reserved') && (
+                <SellForm key={d.imei} imei={d.imei} branchId={d.branch_id} salePrice={d.sale_price ?? null} floorPrice={d.floor_price ?? null}
+                  onDone={(m) => { setPrintNext(true); return done(m); }} />
+              )}
+              {found.sale && ['sold', 'out_for_delivery', 'returned'].includes(d.status) && (
+                <SaleCard sale={found.sale} imei={d.imei} onDone={done} onWarranty={lookup}
+                  autoPrint={printNext} onAutoPrinted={() => setPrintNext(false)} />
+              )}
+              {d.status === 'sold' && <ReturnForm key={d.imei} imei={d.imei} price={found.sale?.price ?? null} onDone={done} />}
+              <MoveForm device={d} onDone={done} />
+            </section>
           )}
-          {found.device.status === 'intake' && <IntakeForm imei={found.device.imei} onDone={done} />}
-          {(found.device.status === 'in_stock' || found.device.status === 'reserved') && <SellForm imei={found.device.imei} salePrice={found.device.sale_price ?? null} floorPrice={found.device.floor_price ?? null} onDone={done} />}
-          <MoveForm device={found.device} onDone={done} />
-          <ol className="events small muted">
-            {found.events.map((e, i) => (
-              <li key={i}>{new Date(e.at).toLocaleString(undefined, { timeZone: 'Asia/Vientiane', dateStyle: 'short', timeStyle: 'short' })} · {e.from_status ?? '–'} → {e.to_status}{e.note ? ` · ${e.note}` : ''}</li>
-            ))}
-          </ol>
-        </section>
-      )}
-    </>
-  );
-}
+        </div>
 
-function SellForm({ imei, salePrice, floorPrice, onDone }: { imei: string; salePrice: number | null; floorPrice: number | null; onDone: (m: string) => void }) {
-  const { t } = useApp();
-  // Filled in with the model's usual price; staff may change it, never below the lowest price.
-  const [price, setPrice] = useState(salePrice != null ? salePrice.toLocaleString('en-US') : '');
-  const kip = Number(price.replace(/\D/g, '')) || 0;
-  const tooLow = floorPrice != null && kip > 0 && kip < floorPrice;
-  const [payment, setPayment] = useState<PaymentType>('cash');
-  const [phone, setPhone] = useState('');
-  const [err, setErr] = useState<string | null>(null);
-  return (
-    <form className="col gap sub" onSubmit={async (e) => {
-      e.preventDefault();
-      setErr(null);
-      try {
-        await api.sellWalkIn({ imei, price: kip, payment, customer: phone ? { phone } : undefined });
-        onDone(`${t('sell')} ✓`);
-      } catch (x) { setErr((x as Error).message); }
-    }}>
-      <h2>{t('sell')}</h2>
-      <label className="field"><span>{t('price')}</span>
-        <input inputMode="numeric" required value={price} aria-invalid={tooLow}
-          onChange={(e) => { const d = e.target.value.replace(/\D/g, ''); setPrice(d ? Number(d).toLocaleString('en-US') : ''); }} />
-      </label>
-      {floorPrice != null && (
-        <span className={tooLow ? 'small late' : 'small muted'}>{t('floorPrice')}: <b className="num">{formatKip(floorPrice)}</b></span>
-      )}
-      <div className="segmented two">
-        <button type="button" className={payment === 'cash' ? 'on' : ''} onClick={() => setPayment('cash')}>{t('cash')}</button>
-        <button type="button" className={payment === 'transfer' ? 'on' : ''} onClick={() => setPayment('transfer')}>{t('transfer')}</button>
+        <div className="stack">
+          {found ? (
+            <section className="card">
+              <CardHead icon={History} tone="neutral" title={t('history')} />
+              <ol className="timeline">
+                {[...found.events].reverse().map((e, i) => (
+                  <li key={i}>
+                    <span className="dotmark" />
+                    <div className="grow">
+                      <div className="row gap-xs wrap">
+                        {isStatus(e.from_status) && <><span className="muted">{t(STATUS_META[e.from_status].label)}</span><ArrowRight size={13} className="muted" /></>}
+                        <b>{isStatus(e.to_status) ? t(STATUS_META[e.to_status].label) : e.to_status}</b>
+                      </div>
+                      <div className="small muted">{dateTime(e.at, lang)}{e.note ? ` · ${e.note}` : ''}</div>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : !bill && (
+            <section className="card">
+              <EmptyState icon={ScanBarcode} title={t('scanImeiOrBill')} text={t('scannerHint')} />
+            </section>
+          )}
+          <OpenClaimsCard onOpen={lookup} />
+        </div>
       </div>
-      <label className="field"><span>Tel</span>
-        <input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-      </label>
-      <button className="btn primary" disabled={tooLow}>{t('sell')}</button>
-      {err && <p className="error">{err}</p>}
-    </form>
+    </>
   );
 }
 
@@ -113,24 +169,29 @@ function IntakeForm({ imei, onDone }: { imei: string; onDone: (m: string) => voi
   const [grade, setGrade] = useState('');
   const [err, setErr] = useState<string | null>(null);
   return (
-    <form className="col gap sub" onSubmit={async (e) => {
+    <form className="form section-top" onSubmit={async (e) => {
       e.preventDefault();
+      setErr(null);
       try {
         const r = await api.checkIntake(imei, { icloud_off: icloud, blacklist_clear: blacklist, battery_health: battery ? Number(battery) : undefined, grade: grade || undefined });
-        onDone(`→ ${r.status.replace(/_/g, ' ')}`);
+        onDone(`→ ${t(STATUS_META[r.status].label)}`);
       } catch (x) { setErr((x as Error).message); }
     }}>
-      <h2>Intake</h2>
-      <label className="check"><input type="checkbox" checked={icloud} onChange={(e) => setIcloud(e.target.checked)} /> iCloud / Activation Lock off</label>
-      <label className="check"><input type="checkbox" checked={blacklist} onChange={(e) => setBlacklist(e.target.checked)} /> Not blacklisted</label>
-      <div className="row gap">
-        <label className="field grow"><span>Battery %</span><input inputMode="numeric" value={battery} onChange={(e) => setBattery(e.target.value)} /></label>
-        <label className="field grow"><span>Grade</span>
-          <select value={grade} onChange={(e) => setGrade(e.target.value)}><option value="">New</option><option>A</option><option>B</option><option>C</option></select>
-        </label>
+      <CardHead icon={ClipboardCheck} tone="cyan" title={t('st_intake')} />
+      <label className="check check-card"><input type="checkbox" checked={icloud} onChange={(e) => setIcloud(e.target.checked)} /> {t('icloudOff')}</label>
+      <label className="check check-card"><input type="checkbox" checked={blacklist} onChange={(e) => setBlacklist(e.target.checked)} /> {t('notBlacklisted')}</label>
+      <div className="fields two">
+        <Field label={t('battery')} icon={BatteryMedium} optional={t('optional')}>
+          <input inputMode="numeric" value={battery} onChange={(e) => setBattery(e.target.value.replace(/\D/g, '').slice(0, 3))} />
+        </Field>
+        <div className="field">
+          <span className="field-label">{t('grade')}</span>
+          <Segmented label={t('grade')} value={grade} onChange={setGrade} className="block"
+            options={[{ id: '', label: t('condNew') }, { id: 'A', label: 'A' }, { id: 'B', label: 'B' }, { id: 'C', label: 'C' }]} />
+        </div>
       </div>
-      <button className="btn primary">{t('save')}</button>
-      {err && <p className="error">{err}</p>}
+      {err && <Alert>{err}</Alert>}
+      <button className="btn primary lg">{t('save')}</button>
     </form>
   );
 }
@@ -138,58 +199,39 @@ function IntakeForm({ imei, onDone }: { imei: string; onDone: (m: string) => voi
 function MoveForm({ device, onDone }: { device: Device; onDone: (m: string) => void }) {
   const { t, me } = useApp();
   const [err, setErr] = useState<string | null>(null);
+  // Selling, sending and taking back from a buyer have their own forms above.
   const next = DEVICE_TRANSITIONS[device.status].filter((s) => s !== 'sold' && s !== 'out_for_delivery' &&
+    !(s === 'returned' && (device.status === 'sold' || device.status === 'out_for_delivery')) &&
     (seesMoney(me.role) || (s !== 'supplier_return' && s !== 'written_off')));
   const canTransfer = seesMoney(me.role) && me.branches.length > 1 && ['in_stock', 'intake', 'quarantine', 'returned', 'in_repair'].includes(device.status);
   if (!next.length && !canTransfer) return null;
   return (
-    <div className="col gap sub">
-      <h2>{t('status')}</h2>
-      <div className="chips">
-        {next.map((s) => (
-          <button key={s} className="chip" onClick={async () => {
-            try { await api.moveDevice(device.imei, s); onDone(`→ ${s.replace(/_/g, ' ')}`); } catch (x) { setErr((x as Error).message); }
-          }}>→ {s.replace(/_/g, ' ')}</button>
-        ))}
-      </div>
-      {canTransfer && (
-        <label className="field"><span>{t('moveBranch')}</span>
-          <select defaultValue="" onChange={async (e) => {
-            if (!e.target.value) return;
-            try { await api.transferDevice(device.imei, e.target.value); onDone(`→ ${me.branches.find((b) => b.id === e.target.value)?.name}`); } catch (x) { setErr((x as Error).message); }
-          }}>
-            <option value="">–</option>
-            {me.branches.filter((b) => b.id !== device.branch_id).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-        </label>
+    <div className="form section-top">
+      <CardHead icon={Truck} tone="violet" title={t('status')} />
+      {next.length > 0 && (
+        <div className="chips wrap">
+          {next.map((s) => {
+            const m = STATUS_META[s];
+            return (
+              <button key={s} type="button" className="chip" onClick={async () => {
+                setErr(null);
+                try { await api.moveDevice(device.imei, s); onDone(`→ ${t(m.label)}`); } catch (x) { setErr((x as Error).message); }
+              }}><m.icon size={15} aria-hidden /> {t(m.label)}</button>
+            );
+          })}
+        </div>
       )}
-      {err && <p className="error">{err}</p>}
+      {canTransfer && (
+        <Field label={t('moveBranch')} icon={Store}>
+          <Select value="" placeholder={t('pickBranch')} label={t('moveBranch')}
+            options={me.branches.filter((b) => b.id !== device.branch_id).map((b) => ({ value: b.id, label: b.name }))}
+            onChange={async (to) => {
+              setErr(null);
+              try { await api.transferDevice(device.imei, to); onDone(`→ ${me.branches.find((b) => b.id === to)?.name}`); } catch (x) { setErr((x as Error).message); }
+            }} />
+        </Field>
+      )}
+      {err && <Alert>{err}</Alert>}
     </div>
   );
-}
-
-// Camera scanning with the browser's BarcodeDetector (Chrome on Android, Safari 17+).
-declare class BarcodeDetector {
-  constructor(o?: { formats: string[] });
-  detect(src: CanvasImageSource): Promise<{ rawValue: string }[]>;
-}
-function Camera({ onCode }: { onCode: (c: string) => void }) {
-  const video = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    let stream: MediaStream | null = null;
-    let timer = 0;
-    const detector = new BarcodeDetector({ formats: ['code_128', 'ean_13', 'qr_code'] });
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }).then((s) => {
-      stream = s;
-      if (video.current) { video.current.srcObject = s; video.current.play(); }
-      timer = window.setInterval(async () => {
-        if (!video.current) return;
-        const codes = await detector.detect(video.current).catch(() => []);
-        const hit = codes.map((c) => normalizeImei(c.rawValue)).find(isValidImei);
-        if (hit) onCode(hit);
-      }, 300);
-    });
-    return () => { clearInterval(timer); stream?.getTracks().forEach((tr) => tr.stop()); };
-  }, [onCode]);
-  return <video ref={video} className="camera" muted playsInline />;
 }

@@ -1,6 +1,10 @@
 // A small typed client for /api/v1. The web app uses it today; the mobile app
 // will import the same file, so both speak to the backend the same way.
-import type { Availability, Branch, BranchDetail, Person, Role, CodParcel, Dashboard, Device, Me, NewProduct, NewPurchase, Period, Channel, PaymentType, Product, Supplier } from './types';
+import type {
+  Availability, Bill, Branch, BranchDetail, Person, Role, CodParcel, Courier, Dashboard, Device, DeviceSale, Gadget, GadgetMove,
+  GadgetReceipt, GadgetSale, Me, NewGadget, NewProduct, NewPurchase, OnlineSale, OpenClaim, Period, Product, SaleRow, StoreSale,
+  Supplier, WarrantyCheck,
+} from './types';
 import type { DeviceStatus } from './statuses';
 
 export class ApiError extends Error {
@@ -40,17 +44,25 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     devices: (q: { status?: DeviceStatus; search?: string; branch?: string | null } = {}) =>
       call<{ devices: Device[] }>(`/devices${qs({ status: q.status, search: q.search, branch: q.branch })}`),
     device: (imei: string) =>
-      call<{ device: Device; events: { from_status: string | null; to_status: string; at: string; note: string | null }[] }>(`/devices/${imei}`),
+      call<{ device: Device; events: { from_status: string | null; to_status: string; at: string; note: string | null }[]; sale: DeviceSale | null }>(`/devices/${imei}`),
     availability: (search?: string) => call<{ products: Availability[] }>(`/availability${qs({ search })}`),
     moveDevice: (imei: string, to: DeviceStatus, note?: string) => post<{ ok: true }>(`/devices/${imei}/status`, { to, note }),
     transferDevice: (imei: string, toBranch: string, note?: string) =>
       post<{ ok: true }>(`/devices/${imei}/transfer`, { to_branch: toBranch, note }),
     checkIntake: (imei: string, data: { icloud_off: boolean; blacklist_clear: boolean; battery_health?: number; grade?: string }) =>
       post<{ status: DeviceStatus }>(`/devices/${imei}/intake`, data),
-    sellWalkIn: (data: { imei: string; price: number; payment: PaymentType; channel?: Channel; customer?: { name?: string; phone?: string }; discount?: number }) =>
-      post<{ order_id: string }>('/sales', data),
-    sendByCourier: (data: { imei: string; price: number; courier_id: string; cod_amount: number; courier_fee?: number; tracking_no?: string; channel?: Channel; customer?: { name?: string; phone?: string; address?: string } }) =>
-      post<{ delivery_id: string }>('/deliveries', data),
+    /** In-store: the buyer takes the phone now. */
+    sellInStore: (data: StoreSale) => post<{ order_id: string }>('/sales', data),
+    /** Online: sent by courier; counts as sold when the buyer receives it. */
+    sellOnline: (data: OnlineSale) => post<{ delivery_id: string }>('/deliveries', data),
+    /** A buyer brought a sold phone back: its sale leaves revenue, the records stay. */
+    returnSale: (imei: string, reason: string) => post<{ return_id: string | null }>(`/devices/${imei}/return`, { reason }),
+    sales: (period: Period, branch?: string | null) => call<{ sales: SaleRow[] }>(`/sales${qs({ period, branch })}`),
+    /** Check a bill: its QR code (number-signature or the whole link), or a bill number of your branch. */
+    warranty: (code: string) => call<WarrantyCheck>(`/warranty/${encodeURIComponent(code)}`),
+    warrantyClaim: (code: string, issue: string) => post<{ claim_id: string }>(`/warranty/${encodeURIComponent(code)}/claims`, { issue }),
+    claimDone: (claimId: string, resolution: string) => post<{ ok: true }>(`/claims/${claimId}/done`, { resolution }),
+    openClaims: (branch?: string | null) => call<{ claims: OpenClaim[] }>(`/claims${qs({ branch })}`),
     receivePurchase: (data: NewPurchase) => post<{ purchase_id: string; devices: number }>('/purchases', data),
     products: () => call<{ products: Product[] }>('/products'),
     addProduct: (data: NewProduct) => post<{ product: Product }>('/products', data),
@@ -67,10 +79,30 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     people: (branchId: string | null) => call<{ people: Person[] }>(`/branches/${branchId ?? 'super'}/people`),
     invite: (data: { email: string; name?: string; role: Role; branch_id?: string | null }) => post<{ ok: true }>('/invites', data),
     removePerson: (email: string) => call<{ ok: true }>(`/people/${encodeURIComponent(email)}`, { method: 'DELETE' }),
-    couriers: () => call<{ couriers: { id: string; name: string; chat_url: string | null }[] }>('/couriers'),
+    couriers: () => call<{ couriers: Courier[] }>('/couriers'),
     codParcels: (branch?: string | null) => call<{ parcels: CodParcel[] }>(`/cod${qs({ branch })}`),
     markReceivedByBuyer: (deliveryId: string) => post<{ ok: true }>(`/deliveries/${deliveryId}/received`, {}),
     markDeliveryFailed: (deliveryId: string, note?: string) => post<{ ok: true }>(`/deliveries/${deliveryId}/failed`, { note }),
+    // Gadgets: counted per branch, apart from the phones.
+    gadgets: (q: { search?: string; branch?: string | null } = {}) =>
+      call<{ gadgets: Gadget[] }>(`/gadgets${qs({ search: q.search, branch: q.branch })}`),
+    /** Admins: add a gadget (no id) or change one. */
+    saveGadget: (data: NewGadget) =>
+      data.id ? patch<{ gadget: Gadget }>(`/gadgets/${data.id}`, data) : post<{ gadget: Gadget }>('/gadgets', data),
+    gadgetHistory: (id: string, branch?: string | null) => call<{ moves: GadgetMove[] }>(`/gadgets/${id}/history${qs({ branch })}`),
+    receiveGadgets: (data: GadgetReceipt) => post<{ units: number }>('/gadgets/receive', data),
+    /** Admins: the branch really has qty (note says why). */
+    countGadget: (id: string, data: { branch_id?: string | null; qty: number; note: string }) =>
+      post<{ ok: true }>(`/gadgets/${id}/count`, data),
+    transferGadget: (id: string, data: { from_branch?: string | null; to_branch: string; qty: number; note?: string }) =>
+      post<{ ok: true }>(`/gadgets/${id}/transfer`, data),
+    /** Gadgets alone at the counter: returns the bill to print. */
+    sellGadgets: (data: GadgetSale) => post<{ order_id: string; bill: Bill }>('/gadget-sales', data),
+    /** A bill of your branch, to show or print again. */
+    bill: (orderId: string) => call<Bill>(`/bills/${orderId}`),
+    /** A buyer brought a gadget back. restock: unopened, back on sale. */
+    returnGadget: (lineId: string, reason: string, restock: boolean) =>
+      post<{ ok: true }>(`/gadget-lines/${lineId}/return`, { reason, restock }),
     recordSettlement: (data: { courier_id: string; amount: number; delivery_ids: string[]; reference?: string }) =>
       post<{ settlement_id: string; expected: number; difference: number }>('/cod/settlements', data),
   };

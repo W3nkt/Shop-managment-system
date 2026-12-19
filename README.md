@@ -25,12 +25,18 @@ phone is tracked by its IMEI from the supplier invoice to the customer.
 - Landed cost = phone price + a share of shipping from Thailand, split by price, at the batch's THB → kip rate.
 - COD: the shop marks **Received by buyer**; the delivery becomes **Completed** only when the courier's transfer is recorded. If it is not Completed 1 day later, the parcel shows as late and the owner (and the branch, if it has a Telegram chat) gets a message to chat with the courier.
 - Profit counts on the day the buyer has the phone: price − discount − landed cost − courier fee.
+- Selling is **in-store** (cash or bank transfer; the buyer takes the phone now) or **online** by courier (HAL Express, Anousith Express, Unitel Logistics, Mixay Express), paid by bank transfer first or COD. Cash is for in-store sales only. An online sale needs the buyer's phone, the province and district (from the full list of Laos's 18 provinces and 148 districts) and the courier's branch.
+- Every sale has a warranty chosen at the sale (none, 7 days, 1, 3 or 6 months, 1 year). It starts at once in the store, and on delivery for an online sale. A returned sale has no warranty.
+- Every sale has a numbered bill. Its receipt (80 or 58 mm thermal roll, or A5) shows the warranty and a QR code holding the bill number and a signature (HMAC-SHA256 with a key only the database can read), so a copied or invented bill is caught when the buyer claims. Scanning it opens the warranty check: is the warranty active, is it the same phone (IMEI), and the claims made and what the shop did. Any branch can check a bill from its QR code; a bill number typed by hand finds only the branch's own bills.
+- An online sale also prints a parcel label for the courier (100×150 or 100×100 mm sticker, or 80 mm roll): COD amount or "paid", the receiver, the courier branch and address in Lao and English, and the sender. It does not name the model.
+- When a buyer brings a phone back, its sale is taken out of revenue and profit. The order, the return with its reason and the phone's history are all kept, and the sales list on the dashboard still shows it, crossed out.
 - Staff cannot sell below a model's floor price.
+- Gadgets (screen protectors, cases, chargers, cables, earphones, power banks…) have their own stock, counted by quantity per branch and found by name or barcode. Landed cost is averaged over each delivery. They sell on their own bill at the counter (cash or bank transfer; no warranty), or on a phone's bill: in the shop, or in the parcel with the phone, where COD collects them too and they count when the buyer has the parcel. A failed parcel puts them back in stock. A buyer can bring one back (unopened goes back on sale), and admins correct counts with a reason and move stock between branches. Staff cannot sell a gadget below its floor price.
 
 ## Set up (once)
 
-1. **Supabase**: create a project (Free plan is fine to start). In SQL Editor, run
-   `supabase/migrations/20261218000000_init.sql`. Then add your branches and yourself:
+1. **Supabase**: create a project (Free plan is fine to start). In SQL Editor, run every file in
+   `supabase/migrations`, oldest first (`…_init.sql`, `…_catalog.sql`, `…_selling.sql`, `…_warranty.sql`, `…_gadgets.sql`). Then add your branches and yourself:
 
    ```sql
    insert into branches (name) values ('Vientiane'), ('Savannakhet');
@@ -51,7 +57,8 @@ phone is tracked by its IMEI from the supplier invoice to the customer.
    npx wrangler secret put TELEGRAM_BOT_TOKEN          # optional: from @BotFather
    npx wrangler secret put TELEGRAM_CHAT_ID            # optional: your chat with the bot
    ```
-3. **Web app settings**: copy `apps/web/.env.example` to `apps/web/.env.local` and fill in the same Supabase URL and key.
+3. **Web app settings**: put the same Supabase URL and key in `apps/web/.env.production`
+   (the build) and `apps/web/.env.development` (`npm run dev`).
 4. **Deploy**: `npm run deploy` (builds the web app and deploys the Worker).
 5. **Domain**: the app is served at `shop.jongkalab.com` (the `routes` entry in
    `wrangler.jsonc`). `jongkalab.com` must be a zone in the same Cloudflare account
@@ -61,14 +68,31 @@ phone is tracked by its IMEI from the supplier invoice to the customer.
 
 ## Develop
 
-```
+Keep the project on a local disk (for example `C:\dev\`). `npm install` fails in a
+Google Drive, OneDrive or Dropbox folder.
+
+```sh
 npm install
-npm run dev:api     # API on http://localhost:8787 (copy secrets into apps/api/.dev.vars)
-npm run dev:web     # web app on http://localhost:5173
+npm run dev         # open http://localhost:5173
 npm test            # shared unit tests
 npm run typecheck
 supabase/tests/run.sh   # database rules, needs a local Postgres
 ```
+
+`npm run dev` starts the API on port 8787 and the web app on port 5173 together
+(`npm run dev:api` and `npm run dev:web` start one each). The web app sends `/api`
+to the local API.
+
+Local development uses the same Supabase project as the live shop
+(`apps/web/.env.development` and `wrangler.jsonc`), so anything you sell, move or
+add on localhost changes real data. Localhost runs the code in this folder against that
+database: a feature whose migration is not yet applied there fails on localhost
+until it is. To use another Supabase project, put its URL
+and key in `apps/web/.env.local` and in a `.dev.vars` file next to `wrangler.jsonc`.
+
+The hourly COD alert does not run by itself locally. To test it, put
+`SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in
+`.dev.vars` and open <http://localhost:8787/cdn-cgi/local/scheduled>.
 
 ## Mobile app later
 

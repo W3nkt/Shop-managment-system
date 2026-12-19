@@ -1,0 +1,259 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Phone, Printer, ReceiptText, ShieldCheck, Sticker } from 'lucide-react';
+import { formatKip, placeLabel, type Bill, type DeviceSale } from '@stock/shared';
+import { dateTime, fullDate, SHOP_NAME, useApp } from '../lib/app';
+import { billUrl, padBill, phoneUrl, warrantyLabel } from '../lib/bill';
+import { printElement } from '../lib/print';
+import { conditionKey } from '../lib/status';
+import { Modal, Segmented } from '../components/ui';
+import { CourierLogo } from '../components/CourierLogo';
+import { Qr } from '../components/Qr';
+
+export type PrintDoc = 'receipt' | 'label';
+type Paper = { id: string; label: string; w: number; h?: number; fixed?: boolean };
+
+// Receipts go on 80 or 58 mm thermal rolls (or A5 sheets); parcel labels on
+// 100×150 or 100×100 mm thermal stickers (or an 80 mm roll).
+const PAPERS: Record<PrintDoc, Paper[]> = {
+  receipt: [
+    { id: '80', label: '80 mm', w: 80 },
+    { id: '58', label: '58 mm', w: 58 },
+    { id: 'a5', label: 'A5', w: 148, h: 210 },
+  ],
+  label: [
+    { id: '100x150', label: '100 × 150', w: 100, h: 150, fixed: true },
+    { id: '100x100', label: '100 × 100', w: 100, h: 100, fixed: true },
+    { id: 'roll80', label: '80 mm', w: 80 },
+  ],
+};
+const DEFAULT_PAPER: Record<PrintDoc, string> = { receipt: '80', label: '100x150' };
+const paperKey = (doc: PrintDoc) => `paper.${doc}`;
+
+/** Gadget lines of a bill (none from a database without gadgets yet). */
+const linesOf = (sale: Bill) => sale.gadgets ?? [];
+/** What the buyer paid: the phone after discount plus the gadgets. */
+export const billTotal = (sale: Bill) => sale.total ?? (sale.kind === 'gadgets' ? 0 : sale.price);
+const isPhone = (sale: Bill): sale is DeviceSale => sale.kind !== 'gadgets';
+
+/** Print the bill (every sale) or the parcel label (online sales), with a true-size preview. */
+export function PrintModal({ open, onClose, sale, start = 'receipt' }: {
+  open: boolean; onClose: () => void; sale: Bill; start?: PrintDoc;
+}) {
+  const { t } = useApp();
+  const online = isPhone(sale) && !!sale.delivery_id;
+  const [doc, setDoc] = useState<PrintDoc>(start);
+  const [picked, setPicked] = useState<Record<PrintDoc, string>>(() => ({
+    receipt: localStorage.getItem(paperKey('receipt')) ?? DEFAULT_PAPER.receipt,
+    label: localStorage.getItem(paperKey('label')) ?? DEFAULT_PAPER.label,
+  }));
+  const paperRef = useRef<HTMLDivElement>(null);
+  const shown: PrintDoc = online ? doc : 'receipt';
+  const papers = PAPERS[shown];
+  const paper = papers.find((p) => p.id === picked[shown]) ?? papers[0];
+  // The saved PDF's name, e.g. Touvang_RW000004 (receipt & warranty) or Touvang_parcel000004.
+  const fileName = `${SHOP_NAME}_${shown === 'receipt' ? 'RW' : 'parcel'}${padBill(sale.bill_no)}`;
+
+  useLayoutEffect(() => { if (open) setDoc(start); }, [open, start]);
+
+  const pickPaper = (id: string) => {
+    localStorage.setItem(paperKey(shown), id);
+    setPicked((p) => ({ ...p, [shown]: id }));
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} size="lg" icon={Printer} title={t('printTitle')}
+      subtitle={`${t('billNo')} ${padBill(sale.bill_no)} · ${isPhone(sale) ? sale.product_name : linesOf(sale).map((g) => g.name).join(', ')}`}
+      footer={
+        <>
+          <button type="button" className="btn ghost" onClick={onClose}>{t('close')}</button>
+          <button type="button" className="btn primary grow" onClick={() => paperRef.current && printElement(paperRef.current, paper.w, paper.h, fileName)}>
+            <Printer size={18} /> {t('print')} · {shown === 'receipt' ? t('receiptTab') : t('labelTab')}
+          </button>
+        </>
+      }>
+      <div className="print-controls">
+        {online && (
+          <Segmented label={t('printTitle')} value={shown} onChange={setDoc} className="block"
+            options={[{ id: 'receipt', label: t('receiptTab'), icon: ReceiptText }, { id: 'label', label: t('labelTab'), icon: Sticker }]} />
+        )}
+        <div className="row gap-s wrap">
+          <span className="field-label" style={{ margin: 0 }}>{t('paperSize')}</span>
+          <Segmented label={t('paperSize')} value={paper.id} onChange={pickPaper} className="paper-seg"
+            options={papers.map((p) => ({ id: p.id, label: p.label }))} />
+        </div>
+      </div>
+      <PaperStage watch={`${shown}-${paper.id}`}>
+        <div ref={paperRef} className={`paper paper-${paper.id}${paper.fixed ? ' fixed' : ''}`}
+          style={{ width: `${paper.w}mm`, height: paper.fixed ? `${paper.h}mm` : undefined, minHeight: !paper.fixed && paper.h ? `${paper.h}mm` : undefined }}>
+          {shown === 'receipt' || !isPhone(sale) ? <Receipt sale={sale} /> : <ParcelLabel sale={sale} />}
+        </div>
+      </PaperStage>
+      <p className="field-hint">{t('printHint')}</p>
+    </Modal>
+  );
+}
+
+/** Shows the paper at its true size, scaled down to fit narrow screens. */
+function PaperStage({ watch, children }: { watch: string; children: ReactNode }) {
+  const stage = useRef<HTMLDivElement>(null);
+  const [fit, setFit] = useState({ s: 1, w: 0, h: 0 });
+  useLayoutEffect(() => {
+    const el = stage.current;
+    const paper = el?.querySelector<HTMLElement>('.paper');
+    if (!el || !paper) return;
+    const measure = () => {
+      const s = Math.min(1, (el.clientWidth - 24) / paper.offsetWidth);
+      setFit({ s, w: paper.offsetWidth * s, h: paper.offsetHeight * s });
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    ro.observe(paper);
+    measure();
+    return () => ro.disconnect();
+  }, [watch]);
+  return (
+    <div className="paper-stage" ref={stage}>
+      <div className="paper-fit" style={{ width: fit.w || undefined, height: fit.h || undefined }}>
+        <div style={{ transform: `scale(${fit.s})`, transformOrigin: 'top left' }}>{children}</div>
+      </div>
+    </div>
+  );
+}
+
+/** The bill: what was sold, for how much, and the phone's warranty, with its QR code. */
+export function Receipt({ sale }: { sale: Bill }) {
+  const { t, lang } = useApp();
+  const phone = isPhone(sale) ? sale : null;
+  const online = !!sale.delivery_id;
+  const pay = sale.payment_type === 'cod' ? t('payCod') : sale.payment_type === 'transfer' ? t('bankTransfer') : t('cash');
+  const buyerName = online ? sale.receiver_name ?? sale.customer_name : sale.customer_name;
+  const buyerPhone = online ? sale.receiver_phone ?? sale.customer_phone : sale.customer_phone;
+  const buyer = [buyerName, buyerPhone].filter(Boolean).join(' · ');
+  const condition = phone ? [
+    t(conditionKey(phone.condition)),
+    phone.grade ? `${t('grade')} ${phone.grade}` : null,
+    phone.battery_health != null ? `${t('batteryShort')} ${phone.battery_health}%` : null,
+  ].filter(Boolean).join(' · ') : '';
+  const lines = linesOf(sale);
+  return (
+    <div className="rc">
+      <header className="rc-head">
+        <div className="rc-shop">{SHOP_NAME}</div>
+        <div className="rc-branch">{sale.branch_name}</div>
+        {sale.branch_address && <div className="rc-small">{sale.branch_address}</div>}
+        {sale.branch_phone && <div className="rc-small rc-inline"><Phone size={10} aria-hidden /> {sale.branch_phone}</div>}
+      </header>
+      <div className="rc-title">{phone ? t('receiptTitle') : t('receiptOnly')}</div>
+      <dl className="rc-kv">
+        <dt>{t('billNo')}</dt><dd className="rc-big">{padBill(sale.bill_no)}</dd>
+        <dt>{t('date')}</dt><dd>{dateTime(sale.created_at, lang)}</dd>
+        {sale.seller_name && <><dt>{t('soldBy')}</dt><dd>{sale.seller_name}</dd></>}
+        {buyer && <><dt>{t('buyer')}</dt><dd>{buyer}</dd></>}
+      </dl>
+      <hr />
+      {phone && (
+        <>
+          <div className="rc-item">
+            <b>{phone.product_name}</b>
+            <div className="rc-mono">IMEI {phone.imei}</div>
+            <div>{condition}</div>
+          </div>
+          <dl className="rc-kv">
+            <dt>{t('priceShort')}</dt><dd>{formatKip(phone.sale_price)}</dd>
+            {phone.discount > 0 && <><dt>{t('discount')}</dt><dd>− {formatKip(phone.discount)}</dd></>}
+          </dl>
+        </>
+      )}
+      {lines.length > 0 && (
+        <div className="rc-lines">
+          {lines.map((g) => (
+            <div key={g.id} className="rc-line">
+              <span>{g.name}<small>{g.qty} × {formatKip(g.unit_price)}</small></span>
+              <b>{g.unit_price === 0 ? t('free') : formatKip(g.amount)}</b>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="rc-total"><span>{t('total')}</span><b>{formatKip(billTotal(sale))}</b></div>
+      <dl className="rc-kv">
+        <dt>{t('payment')}</dt><dd>{pay}</dd>
+        {online && sale.courier && <><dt>{t('delivery')}</dt><dd>{sale.courier}</dd></>}
+      </dl>
+      {phone && (
+        <div className="rc-warranty">
+          <div className="rc-w-head"><ShieldCheck size={14} aria-hidden /> {t('warrantyPeriod')}: <b>{warrantyLabel(phone.warranty_days, t, true)}</b></div>
+          {phone.warranty_days > 0 && (
+            phone.sold_at && phone.warranty_until
+              ? <div className="rc-w-dates">{fullDate(phone.sold_at, lang)} → {fullDate(phone.warranty_until, lang)}</div>
+              : <div className="rc-w-dates">{t('warrantyStartsOnDelivery')}</div>
+          )}
+          {lines.length > 0 && <div className="rc-small">{t('gWarrantyPhoneOnly')}</div>}
+        </div>
+      )}
+      {phone && phone.warranty_days > 0 && (
+        <div className="rc-terms">
+          <b>{t('termsTitle')}</b>
+          <ol><li>{t('term1')}</li><li>{t('term2')}</li><li>{t('term3')}</li></ol>
+        </div>
+      )}
+      <div className="rc-qr">
+        <Qr value={billUrl(sale.bill_code)} size="30mm" label={t('scanToCheck')} />
+        <div className="rc-small">{t('scanToCheck')}</div>
+        <div className="rc-code">{sale.bill_code}</div>
+      </div>
+      <div className="rc-thanks">{t('thankYou')}</div>
+    </div>
+  );
+}
+
+/**
+ * The sticker on the parcel, for the courier. In Lao and English whatever the
+ * app's language. It names no model, so the box does not advertise an iPhone.
+ */
+export function ParcelLabel({ sale }: { sale: DeviceSale }) {
+  const cod = sale.payment_type === 'cod' && (sale.cod_amount ?? 0) > 0;
+  // Gadgets that go in the box with the phone (a failed parcel's are back in stock).
+  const extra = linesOf(sale).filter((g) => !g.refunded_at || g.sold_at).reduce((a, g) => a + g.qty, 0);
+  const lo = placeLabel(sale.province, sale.district, 'lo');
+  const en = placeLabel(sale.province, sale.district, 'en');
+  return (
+    <div className="lb">
+      <div className="lb-top">
+        <div className="lb-courier">
+          {sale.courier && <CourierLogo name={sale.courier} size={40} />}
+          <b>{sale.courier}</b>
+        </div>
+        {cod ? (
+          <div className="lb-cod"><span>ເກັບເງິນປາຍທາງ · COD</span><b>{formatKip(sale.cod_amount ?? 0)}</b></div>
+        ) : (
+          <div className="lb-paid"><b>ຈ່າຍແລ້ວ · PAID</b><span>ບໍ່ຕ້ອງເກັບເງິນ · Do not collect</span></div>
+        )}
+      </div>
+      <section className="lb-to">
+        <div className="lb-tag">ຜູ້ຮັບ · To</div>
+        {sale.receiver_name && <div className="lb-name">{sale.receiver_name}</div>}
+        <div className="lb-phone">{sale.receiver_phone}</div>
+        {sale.courier_branch && <div className="lb-branch">ສາຂາ · Branch: <b>{sale.courier_branch}</b></div>}
+        <div className="lb-place">{lo}</div>
+        {en !== lo && <div className="lb-place-en">{en}</div>}
+      </section>
+      <section className="lb-from">
+        <div className="lb-tag">ຜູ້ສົ່ງ · From</div>
+        <div><b>{SHOP_NAME}</b> · {sale.branch_name}{sale.branch_phone ? ` · ${sale.branch_phone}` : ''}</div>
+        {sale.branch_address && <div className="lb-small">{sale.branch_address}</div>}
+      </section>
+      <footer className="lb-foot">
+        <div className="grow">
+          <div>ເລກບິນ · Bill <b className="lb-mono">{padBill(sale.bill_no)}</b> · {new Date(sale.created_at).toLocaleDateString('en-GB', { timeZone: 'Asia/Vientiane' })}</div>
+          {sale.tracking_no && <div className="lb-track">{sale.tracking_no}</div>}
+          <div className="lb-fragile">
+            {extra > 0
+              ? `1 × ໂທລະສັບ + ${extra} × ອຸປະກອນເສີມ · ລະວັງແຕກ — 1 phone + ${extra} accessor${extra === 1 ? 'y' : 'ies'} · Fragile`
+              : '1 × ໂທລະສັບ · ລະວັງແຕກ — 1 phone · Fragile'}
+          </div>
+        </div>
+        <Qr value={phoneUrl(sale.imei)} size="20mm" label={sale.imei} />
+      </footer>
+    </div>
+  );
+}

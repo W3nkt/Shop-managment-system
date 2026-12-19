@@ -1,0 +1,17 @@
+# Security headers for the web app's files (Cloudflare reads this file).
+# The API under /api/ sets its own headers in apps/api/src/index.ts.
+# Content-Security-Policy lists every outside source the app uses:
+#   Supabase (data, sign-in, live updates, contract files), Google Fonts,
+#   OpenStreetMap tiles and place search (branch map picker), the Google Maps
+#   frame (branch location), WebAssembly for the barcode scanner, and
+#   Cloudflare Web Analytics, which Cloudflare adds to the pages itself, and
+#   Cloudflare Turnstile (the sign-in check against bots).
+# Add a source here before the app starts using a new one.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://tile.openstreetmap.org https://oqqnrzpcgeawqntiipke.supabase.co; connect-src 'self' https://oqqnrzpcgeawqntiipke.supabase.co wss://oqqnrzpcgeawqntiipke.supabase.co https://nominatim.openstreetmap.org https://cloudflareinsights.com; frame-src https://maps.google.com https://www.google.com https://challenges.cloudflare.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), geolocation=(self), microphone=(), payment=(), usb=(), bluetooth=(), serial=(), hid=()
+  Cross-Origin-Opener-Policy: same-origin

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { canMove, isCodLate, isValidImei, landedCosts, formatKip, DEVICE_STATUSES, DEVICE_TRANSITIONS, TEXT } from '../src';
+import {
+  canMove, findDistrict, findProvince, isCodLate, isValidImei, landedCosts, formatKip, placeLabel, DEVICE_STATUSES, DEVICE_TRANSITIONS, PROVINCES, TEXT,
+} from '../src';
 
 describe('IMEI', () => {
   it('accepts a valid IMEI and rejects a wrong check digit', () => {
@@ -45,5 +47,33 @@ describe('money', () => {
 describe('text', () => {
   it('has every key in Lao and English', () => {
     expect(Object.keys(TEXT.lo).sort()).toEqual(Object.keys(TEXT.en).sort());
+  });
+});
+
+describe('Laos places', () => {
+  it('has 18 provinces and 148 districts, each named in Lao and English', () => {
+    expect(PROVINCES).toHaveLength(18);
+    expect(PROVINCES.reduce((n, p) => n + p.districts.length, 0)).toBe(148);
+    for (const p of PROVINCES) {
+      expect(p.en && p.lo).toBeTruthy();
+      expect(new Set(p.districts.map((d) => d.lo)).size).toBe(p.districts.length);
+      for (const d of p.districts) expect(d.code.startsWith(`${p.code}-`) && d.en && d.lo && !d.lo.startsWith('ເມືອງ')).toBeTruthy();
+    }
+    expect(new Set(PROVINCES.map((p) => p.lo)).size).toBe(18);
+  });
+  it('finds a district only inside its own province', () => {
+    const cap = findProvince('ນະຄອນຫຼວງວຽງຈັນ');
+    expect(cap?.en).toBe('Vientiane Capital');
+    expect(findProvince('champasak')?.lo).toBe('ຈຳປາສັກ');
+    expect(findDistrict(cap, 'Xaysetha')?.lo).toBe('ໄຊເສດຖາ');
+    expect(findDistrict(cap, 'Pakse')).toBeUndefined();
+    // Same name, two provinces.
+    expect(findDistrict(findProvince('Luang Prabang'), 'ໂພນທອງ')?.code).toBe('06-12');
+    expect(findDistrict(findProvince('Champasak'), 'ໂພນທອງ')?.code).toBe('16-06');
+  });
+  it('labels a place in the reader\'s language', () => {
+    expect(placeLabel('ນະຄອນຫຼວງວຽງຈັນ', 'ໄຊເສດຖາ', 'en')).toBe('Xaysetha, Vientiane Capital');
+    expect(placeLabel('ນະຄອນຫຼວງວຽງຈັນ', 'ໄຊເສດຖາ', 'lo')).toBe('ໄຊເສດຖາ, ນະຄອນຫຼວງວຽງຈັນ');
+    expect(placeLabel('Somewhere', null, 'en')).toBe('Somewhere');
   });
 });

@@ -1,7 +1,10 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { secureHeaders } from 'hono/secure-headers';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { isValidImei, normalizeImei, DEVICE_STATUSES, formatKip, type DeviceStatus } from '@stock/shared';
+import {
+  isValidImei, normalizeImei, DEVICE_STATUSES, GADGET_CATEGORIES, findDistrict, findProvince, formatKip, type DeviceStatus, type GadgetCategory,
+} from '@stock/shared';
 
 export interface Env {
   ASSETS: Fetcher;
@@ -10,12 +13,43 @@ export interface Env {
   SUPABASE_SERVICE_ROLE_KEY?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
+  API_RATE_LIMIT?: RateLimit;
 }
 
 type Vars = { db: SupabaseClient };
 const app = new Hono<{ Bindings: Env; Variables: Vars }>().basePath('/api/v1');
 
-app.use('*', cors({ origin: (o) => o, allowHeaders: ['authorization', 'content-type'] }));
+// The API only ever returns JSON: it may not be framed, sniffed or run as a page.
+app.use(
+  '*',
+  secureHeaders({
+    contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+    xFrameOptions: 'DENY',
+    strictTransportSecurity: 'max-age=31536000; includeSubDomains',
+  }),
+);
+
+// The web app calls the API from its own site, so no other site is allowed in.
+// Pages on localhost are allowed only when this API is itself running on localhost.
+const SITE = 'https://shop.jongkalab.com';
+const isLocal = (origin: string) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+app.use(
+  '*',
+  cors({
+    origin: (o, c) => (o === SITE || (isLocal(o) && isLocal(new URL(c.req.url).origin)) ? o : null),
+    allowHeaders: ['authorization', 'content-type'],
+  }),
+);
+
+// At most 300 requests a minute from one address (counted per Cloudflare
+// location), so a stuck script or a flood cannot wear down the database.
+app.use('*', async (c, next) => {
+  if (c.env.API_RATE_LIMIT && c.req.method !== 'OPTIONS') {
+    const { success } = await c.env.API_RATE_LIMIT.limit({ key: c.req.header('cf-connecting-ip') ?? 'unknown' });
+    if (!success) return c.json({ error: 'too many requests, wait a minute and try again' }, 429);
+  }
+  await next();
+});
 
 // Every request runs as the signed-in user, so the database's own security
 // rules decide what they may see and do. The API never uses the service key here.
@@ -34,10 +68,18 @@ app.use('*', async (c, next) => {
 
 // Database error codes from the migration → HTTP status.
 function fail(err: { code?: string; message: string }) {
-  const status = err.code === '42501' ? 403 : err.code === 'P0002' ? 404 : err.code === '22023' || err.code === '23514' ? 400
-    : err.code === '23505' ? 409 : 500;
+  const status = err.code === '42501' ? 403 : err.code === 'P0002' ? 404
+    : err.code === '22023' || err.code === '23514' || err.code === '22P02' ? 400 : err.code === '23505' ? 409 : 500;
   if (err.code === '23505') return { body: { error: 'this already exists' }, status } as const;
   if (err.code === '42501') return { body: { error: err.message.includes('row-level security') ? 'only an admin can do this' : err.message }, status } as const;
+  if (err.code === '23514' || err.code === '22P02') return { body: { error: 'a value is not valid' }, status } as const;
+  // The rest is a database detail (table, column or function names): it goes
+  // to the Worker's logs, and the person only learns that it failed.
+  if (status === 500) {
+    console.error('database error', err.code, err.message);
+    return { body: { error: 'something went wrong, please try again' }, status } as const;
+  }
+  // 22023 and P0002 carry the messages the migrations wrote for people.
   return { body: { error: err.message }, status } as const;
 }
 
@@ -81,7 +123,17 @@ app.get('/devices/:imei', async (c) => {
   const pr = await c.var.db.from('products').select('sale_price,floor_price').eq('id', (device as { product_id?: string }).product_id ?? '').maybeSingle();
   Object.assign(device, { sale_price: pr.data?.sale_price ?? null, floor_price: pr.data?.floor_price ?? null });
   const ev = await c.var.db.from('device_events').select('from_status,to_status,at,note').eq('device_id', device.id).order('at');
-  return c.json({ device, events: ev.data ?? [] });
+  const sale = await rpc(c.var.db, 'device_sale', { p_imei: imei });
+  return c.json({ device, events: ev.data ?? [], sale: sale.data ?? null });
+});
+
+// A buyer brought the phone back: the sale leaves revenue, its records stay.
+app.post('/devices/:imei/return', async (c) => {
+  const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: undefined }));
+  if (!reason?.trim()) return c.json(bad('write why the phone came back').body, 400);
+  const r = await rpc(c.var.db, 'return_sold', { p_imei: c.req.param('imei'), p_reason: reason.trim() });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ return_id: r.data });
 });
 
 app.post('/devices/:imei/status', async (c) => {
@@ -123,24 +175,89 @@ app.post('/purchases', async (c) => {
   return c.json(r.data);
 });
 
+const kip = (v: unknown) => Math.max(0, Math.round(Number(v) || 0));
+const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Warranty in days, chosen at the sale (0 = none). Missing: the shop's default.
+const warrantyDays = (v: unknown) => (v === undefined || v === null || v === '' ? null : Number(v));
+const badWarranty = (d: number | null) => d !== null && !(Number.isInteger(d) && d >= 0 && d <= 3650);
+
+// Gadget lines on a bill: [{gadget_id, qty, price}]. A price of 0 is allowed (a
+// free screen protector); the database checks the floor price and the stock.
+// Returns the clean lines, or a message saying what is wrong.
+function gadgetLines(v: unknown): { gadget_id: string; qty: number; price: number }[] | string {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > 50) return 'the gadget list is not valid';
+  const lines = [];
+  for (const l of v as Record<string, unknown>[]) {
+    const qty = Number(l?.qty);
+    const price = Number(l?.price);
+    if (!UUID.test(String(l?.gadget_id))) return 'the gadget list is not valid';
+    if (!(Number.isInteger(qty) && qty > 0 && qty <= 9999)) return 'the quantity is 1 or more';
+    if (!(Number.isFinite(price) && price >= 0)) return 'write the price of each gadget';
+    lines.push({ gadget_id: String(l.gadget_id), qty, price: Math.round(price) });
+  }
+  return lines;
+}
+
+// In-store sale: the buyer takes the phone now, paying cash or by bank transfer.
 app.post('/sales', async (c) => {
-  const b = await c.req.json<{ imei: string; price: number; payment: string; channel?: string; discount?: number; customer?: unknown }>();
+  const b = await c.req.json<{ imei: string; price: number; payment: string; discount?: number; warranty_days?: number;
+    customer?: { name?: string; phone?: string }; gadgets?: unknown }>();
   if (!isValidImei(b.imei)) return c.json(bad('IMEI is not valid').body, 400);
-  const r = await rpc(c.var.db, 'sell_walk_in', {
-    p_imei: b.imei, p_price: b.price, p_payment: b.payment, p_channel: b.channel ?? 'walk_in',
-    p_discount: b.discount ?? 0, p_customer: b.customer ?? null,
+  const gadgets = gadgetLines(b.gadgets);
+  if (typeof gadgets === 'string') return c.json(bad(gadgets).body, 400);
+  if (b.payment !== 'cash' && b.payment !== 'transfer') return c.json(bad('in-store payment is cash or bank transfer').body, 400);
+  if (!(kip(b.price) > 0)) return c.json(bad('write the price').body, 400);
+  const days = warrantyDays(b.warranty_days);
+  if (badWarranty(days)) return c.json(bad('the warranty is 0 to 3650 days').body, 400);
+  const phone = text(b.customer?.phone);
+  const r = await rpc(c.var.db, 'sell_in_store', {
+    p: {
+      imei: b.imei, price: kip(b.price), payment: b.payment, discount: kip(b.discount), warranty_days: days,
+      customer: phone ? { phone, name: text(b.customer?.name) || null } : null, gadgets,
+    },
   });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json({ order_id: r.data });
 });
 
+// Sales of a period with what became of each (returned ones included, marked).
+app.get('/sales', async (c) => {
+  const r = await rpc(c.var.db, 'sales_log', { p_period: c.req.query('period') ?? 'month', p_branch: c.req.query('branch') || null });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ sales: r.data ?? [] });
+});
+
+// Online sale: sent by courier, paid first by bank transfer or cash on delivery.
+// Cash is for in-store sales only.
 app.post('/deliveries', async (c) => {
-  const b = await c.req.json<{ imei: string; price: number; courier_id: string; cod_amount: number; courier_fee?: number; tracking_no?: string; channel?: string; discount?: number; customer?: unknown }>();
+  const b = await c.req.json<{
+    imei: string; price: number; discount?: number; payment: string; warranty_days?: number; courier_id: string; courier_fee?: number;
+    tracking_no?: string; courier_branch?: string; customer?: { name?: string; phone?: string; province?: string; district?: string };
+    gadgets?: unknown;
+  }>();
   if (!isValidImei(b.imei)) return c.json(bad('IMEI is not valid').body, 400);
-  const r = await rpc(c.var.db, 'send_by_courier', {
-    p_imei: b.imei, p_price: b.price, p_courier_id: b.courier_id, p_cod_amount: b.cod_amount,
-    p_courier_fee: b.courier_fee ?? 0, p_tracking_no: b.tracking_no ?? null, p_channel: b.channel ?? 'facebook',
-    p_discount: b.discount ?? 0, p_customer: b.customer ?? null,
+  const gadgets = gadgetLines(b.gadgets);
+  if (typeof gadgets === 'string') return c.json(bad(gadgets).body, 400);
+  if (b.payment !== 'transfer' && b.payment !== 'cod') return c.json(bad('online payment is bank transfer or COD').body, 400);
+  if (!(kip(b.price) > 0)) return c.json(bad('write the price').body, 400);
+  const days = warrantyDays(b.warranty_days);
+  if (badWarranty(days)) return c.json(bad('the warranty is 0 to 3650 days').body, 400);
+  if (!UUID.test(String(b.courier_id))) return c.json(bad('pick a courier').body, 400);
+  const phone = text(b.customer?.phone);
+  if (phone.replace(/\D/g, '').length < 8) return c.json(bad("the courier needs the buyer's phone number").body, 400);
+  const province = findProvince(text(b.customer?.province));
+  const district = findDistrict(province, text(b.customer?.district));
+  if (!province || !district) return c.json(bad('pick the province and district').body, 400);
+  if (!text(b.courier_branch)) return c.json(bad('write the courier branch').body, 400);
+  const r = await rpc(c.var.db, 'sell_online', {
+    p: {
+      imei: b.imei, price: kip(b.price), discount: kip(b.discount), payment: b.payment, warranty_days: days, courier_id: b.courier_id,
+      courier_fee: kip(b.courier_fee), tracking_no: text(b.tracking_no) || null, courier_branch: text(b.courier_branch),
+      customer: { name: text(b.customer?.name) || null, phone, province: province.lo, district: district.lo }, gadgets,
+    },
   });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json({ delivery_id: r.data });
@@ -155,6 +272,37 @@ app.post('/deliveries/:id/received', async (c) => {
 app.post('/deliveries/:id/failed', async (c) => {
   const { note } = await c.req.json<{ note?: string }>().catch(() => ({ note: undefined }));
   const r = await rpc(c.var.db, 'mark_delivery_failed', { p_delivery_id: c.req.param('id'), p_note: note ?? null });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ ok: true });
+});
+
+// Warranty: check a bill (the receipt's QR code, or a bill number of your branch),
+// record a buyer's claim, and close it when the shop has dealt with it.
+app.get('/warranty/:code', async (c) => {
+  const r = await rpc(c.var.db, 'warranty_check', { p_code: c.req.param('code') });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
+});
+
+app.post('/warranty/:code/claims', async (c) => {
+  const { issue } = await c.req.json<{ issue?: string }>().catch(() => ({ issue: undefined }));
+  if (!text(issue)) return c.json(bad('write what is wrong with the phone').body, 400);
+  const r = await rpc(c.var.db, 'warranty_claim', { p_code: c.req.param('code'), p_issue: text(issue) });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ claim_id: r.data });
+});
+
+app.get('/claims', async (c) => {
+  const r = await rpc(c.var.db, 'warranty_claims_open', { p_branch: c.req.query('branch') || null });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ claims: r.data ?? [] });
+});
+
+app.post('/claims/:id/done', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json(bad('claim not found').body, 400);
+  const { resolution } = await c.req.json<{ resolution?: string }>().catch(() => ({ resolution: undefined }));
+  if (!text(resolution)) return c.json(bad('write what the shop did').body, 400);
+  const r = await rpc(c.var.db, 'warranty_claim_done', { p_claim: c.req.param('id'), p_resolution: text(resolution) });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json({ ok: true });
 });
@@ -200,6 +348,7 @@ app.post('/products', async (c) => {
 });
 
 app.patch('/products/:id', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json({ error: 'model not found' }, 404);
   const b = await c.req.json<Record<string, unknown>>();
   const upd: Record<string, unknown> = {};
   if ('sale_price' in b) upd.sale_price = money(b.sale_price);
@@ -209,6 +358,141 @@ app.patch('/products/:id', async (c) => {
   if (error) { const f = fail(error); return c.json(f.body, f.status); }
   if (!data) return c.json({ error: 'only an admin can change prices' }, 403);
   return c.json({ product: data });
+});
+
+// ---------------------------------------------------------------- gadgets
+// Screen protectors, cases, chargers…: counted per branch, apart from the phones.
+app.get('/gadgets', async (c) => {
+  const r = await rpc(c.var.db, 'list_gadgets', { p_search: c.req.query('search') || null, p_branch: c.req.query('branch') || null });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ gadgets: r.data ?? [] });
+});
+
+function gadgetInput(b: Record<string, unknown>) {
+  if (!GADGET_CATEGORIES.includes(b.category as GadgetCategory)) return 'pick the kind of gadget';
+  const name = text(b.name);
+  if (!name) return "write the gadget's name";
+  const sale = money(b.sale_price);
+  const floor = money(b.floor_price);
+  if (sale !== null && floor !== null && floor > sale) return 'the floor price is above the selling price';
+  const min = Number(b.min_stock ?? 0);
+  if (!(Number.isInteger(min) && min >= 0)) return 'the minimum stock is 0 or more';
+  return {
+    category: b.category, name, brand: text(b.brand) || null, fits: text(b.fits) || null, barcode: text(b.barcode) || null,
+    sale_price: sale, floor_price: floor, min_stock: min, ...(typeof b.active === 'boolean' ? { active: b.active } : {}),
+  };
+}
+
+app.post('/gadgets', async (c) => {
+  const g = gadgetInput(await c.req.json<Record<string, unknown>>());
+  if (typeof g === 'string') return c.json(bad(g).body, 400);
+  const r = await rpc(c.var.db, 'save_gadget', { p: g });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ gadget: r.data });
+});
+
+app.patch('/gadgets/:id', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json({ error: 'gadget not found' }, 404);
+  const g = gadgetInput(await c.req.json<Record<string, unknown>>());
+  if (typeof g === 'string') return c.json(bad(g).body, 400);
+  const r = await rpc(c.var.db, 'save_gadget', { p: { ...g, id: c.req.param('id') } });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ gadget: r.data });
+});
+
+app.get('/gadgets/:id/history', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json({ error: 'gadget not found' }, 404);
+  const r = await rpc(c.var.db, 'gadget_history', { p_gadget: c.req.param('id'), p_branch: c.req.query('branch') || null });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ moves: r.data ?? [] });
+});
+
+// Gadgets in from a supplier: landed cost with shipping split by value.
+app.post('/gadgets/receive', async (c) => {
+  const b = await c.req.json<Record<string, unknown>>();
+  if (b.currency !== 'LAK' && b.currency !== 'THB') return c.json(bad('the currency is LAK or THB').body, 400);
+  const lines = Array.isArray(b.lines) ? (b.lines as Record<string, unknown>[]) : [];
+  if (!lines.length || lines.length > 200) return c.json(bad('add at least one gadget').body, 400);
+  for (const l of lines) {
+    if (!UUID.test(String(l?.gadget_id))) return c.json(bad('pick the gadget on each line').body, 400);
+    if (!(Number.isInteger(Number(l.qty)) && Number(l.qty) > 0)) return c.json(bad('the quantity is 1 or more').body, 400);
+    if (!(Number.isFinite(Number(l.unit_price)) && Number(l.unit_price) >= 0)) return c.json(bad('write the buying price').body, 400);
+  }
+  const supplier = text(b.supplier_id);
+  if (supplier && !UUID.test(supplier)) return c.json(bad('supplier not found').body, 400);
+  const r = await rpc(c.var.db, 'receive_gadgets', {
+    p: {
+      branch_id: text(b.branch_id) || null, supplier_id: supplier || null, invoice_no: text(b.invoice_no) || null,
+      currency: b.currency, fx_to_kip: b.currency === 'LAK' ? 1 : Number(b.fx_to_kip), shipping_cost: Math.max(0, Number(b.shipping_cost) || 0),
+      lines: lines.map((l) => ({ gadget_id: l.gadget_id, qty: Number(l.qty), unit_price: Number(l.unit_price) })),
+    },
+  });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
+});
+
+// A count: the branch really has qty (damaged, lost, used for display…).
+app.post('/gadgets/:id/count', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json({ error: 'gadget not found' }, 404);
+  const b = await c.req.json<{ branch_id?: string | null; qty?: number; note?: string }>();
+  const qty = Number(b.qty);
+  if (!(Number.isInteger(qty) && qty >= 0)) return c.json(bad('the count is 0 or more').body, 400);
+  if (!text(b.note)) return c.json(bad('write why the count changes').body, 400);
+  const r = await rpc(c.var.db, 'count_gadget', {
+    p_gadget: c.req.param('id'), p_branch: text(b.branch_id) || null, p_qty: qty, p_note: text(b.note),
+  });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ ok: true });
+});
+
+app.post('/gadgets/:id/transfer', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json({ error: 'gadget not found' }, 404);
+  const b = await c.req.json<{ from_branch?: string | null; to_branch?: string; qty?: number; note?: string }>();
+  const qty = Number(b.qty);
+  if (!UUID.test(String(b.to_branch))) return c.json(bad('choose the branch they go to').body, 400);
+  if (!(Number.isInteger(qty) && qty > 0)) return c.json(bad('the quantity is 1 or more').body, 400);
+  const r = await rpc(c.var.db, 'transfer_gadget', {
+    p_gadget: c.req.param('id'), p_from: text(b.from_branch) || null, p_to: b.to_branch, p_qty: qty, p_note: text(b.note) || null,
+  });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ ok: true });
+});
+
+// Gadgets alone at the counter, paid cash or by bank transfer. Returns the bill to print.
+app.post('/gadget-sales', async (c) => {
+  const b = await c.req.json<{ branch_id?: string; payment?: string; lines?: unknown; customer?: { name?: string; phone?: string } }>();
+  if (b.payment !== 'cash' && b.payment !== 'transfer') return c.json(bad('in-store payment is cash or bank transfer').body, 400);
+  const lines = gadgetLines(b.lines);
+  if (typeof lines === 'string') return c.json(bad(lines).body, 400);
+  if (!lines.length) return c.json(bad('add at least one gadget').body, 400);
+  const phone = text(b.customer?.phone);
+  const r = await rpc<string>(c.var.db, 'sell_gadgets', {
+    p: {
+      branch_id: text(b.branch_id) || null, payment: b.payment, lines,
+      customer: phone ? { phone, name: text(b.customer?.name) || null } : null,
+    },
+  });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  const bill = await rpc(c.var.db, 'order_bill', { p_order: r.data });
+  return c.json({ order_id: r.data, bill: bill.data ?? null });
+});
+
+// A bill of your branch: to show it or print it again.
+app.get('/bills/:id', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json({ error: 'bill not found' }, 404);
+  const r = await rpc(c.var.db, 'order_bill', { p_order: c.req.param('id') });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
+});
+
+// A buyer brought a gadget back. restock false: opened or damaged, not back on sale.
+app.post('/gadget-lines/:id/return', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json({ error: 'gadget sale not found' }, 404);
+  const b = await c.req.json<{ reason?: string; restock?: boolean }>().catch(() => ({ reason: undefined, restock: undefined }));
+  if (!text(b.reason)) return c.json(bad('write why it came back').body, 400);
+  const r = await rpc(c.var.db, 'return_gadget', { p_line: c.req.param('id'), p_reason: text(b.reason), p_restock: b.restock !== false });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ ok: true });
 });
 
 app.get('/suppliers', async (c) => {
@@ -250,6 +534,7 @@ app.get('/branches', async (c) => {
 });
 
 app.patch('/branches/:id', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json({ error: 'branch not found' }, 404);
   const b = await c.req.json<Record<string, unknown>>();
   const upd: Record<string, unknown> = {};
   for (const k of BRANCH_TEXT) if (k in b) upd[k] = String(b[k] ?? '').trim() || null;
@@ -271,6 +556,7 @@ app.patch('/branches/:id', async (c) => {
 // branch "super" lists the super admins.
 app.get('/branches/:id/people', async (c) => {
   const id = c.req.param('id');
+  if (id !== 'super' && !UUID.test(id)) return c.json({ error: 'branch not found' }, 404);
   const r = await rpc(c.var.db, 'branch_people', { p_branch: id === 'super' ? null : id });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json({ people: r.data ?? [] });

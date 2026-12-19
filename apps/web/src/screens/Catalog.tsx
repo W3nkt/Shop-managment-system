@@ -1,192 +1,96 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  formatKip, isValidImei, landedCosts, normalizeImei, seesMoney,
+  Banknote, Bell, CalendarDays, Factory, Globe, Hash, PackageCheck, PackagePlus, Phone, Plus, Receipt, ScanBarcode,
+  Sparkles, Store, Tag, Trash, Truck, User,
+} from 'lucide-react';
+import {
+  formatKip, isValidImei, landedCosts, normalizeImei,
   type Condition, type Currency, type Product,
 } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { useApp, useLoad } from '../lib/app';
-import { Icon } from '../lib/icons';
+import { navigate } from '../lib/router';
+import { conditionKey, storageLabel } from '../lib/status';
+import { IPHONES, findModel, storageFor, coloursFor } from '../lib/iphones';
+import { Alert, Avatar, Badge, CardHead, EmptyState, Field, Segmented, Skeleton, SubHeader, toast } from '../components/ui';
+import { Select, type SelectOption } from '../components/Select';
+import { ColourPicker } from '../components/ColourPicker';
+import { ColourDot, PhoneArt } from '../components/PhoneArt';
+import { ScannerModal } from '../components/Scanner';
 
-/** Title row with a back button, for pages opened from More. */
-export function SubHeader({ title, onBack, action }: { title: string; onBack: () => void; action?: React.ReactNode }) {
-  const { t } = useApp();
-  return (
-    <header className="header">
-      <div className="row gap-s">
-        <button className="iconbtn" onClick={onBack} aria-label={t('back')}><Icon name="back" /></button>
-        <h1>{title}</h1>
-      </div>
-      {action}
-    </header>
-  );
-}
+export { SubHeader };
 
 const digits = (s: string) => Number(s.replace(/[^\d.]/g, '')) || 0;
 const kipInput = (n: number | null | undefined) => (n == null ? '' : n.toLocaleString('en-US'));
 const reformat = (s: string) => (s.replace(/\D/g, '') ? Number(s.replace(/\D/g, '')).toLocaleString('en-US') : '');
+const same = (a: string | null | undefined, b: string | null | undefined) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
 
-function conditionLabel(t: ReturnType<typeof useApp>['t'], c: Condition) {
-  return c === 'new' ? t('condNew') : c === 'open_box' ? t('condOpenBox') : t('condUsed');
-}
-
-/** Name with region and condition, so variants of one model can be told apart. */
-export function variantName(t: ReturnType<typeof useApp>['t'], p: Product) {
-  return `${p.name}${p.region_code ? ` ${p.region_code}` : ''} · ${conditionLabel(t, p.condition)}`;
-}
-
-// ---------------------------------------------------------------- models & prices
-export function ModelsScreen({ onBack, onAdd }: { onBack: () => void; onAdd: () => void }) {
-  const { t, me } = useApp();
-  const admin = seesMoney(me.role);
-  const [search, setSearch] = useState('');
-  const [open, setOpen] = useState<string | null>(null);
-  const list = useLoad(() => api.products(), []);
-  const shown = (list.data?.products ?? []).filter((p) => p.name.toLowerCase().includes(search.toLowerCase()));
-  return (
-    <>
-      <SubHeader title={t('models')} onBack={onBack}
-        action={admin ? <button className="btn small primary" onClick={onAdd}>+ {t('addModel')}</button> : undefined} />
-      <input className="search" type="search" placeholder={t('search')} value={search} onChange={(e) => setSearch(e.target.value)} />
-      {list.error && <p className="error">{list.error}</p>}
-      {list.data && !shown.length && <p className="muted">{t('noData')}</p>}
-      <ul className="list">
-        {shown.map((p) => (
-          <li key={p.id} className="card tight">
-            <button className="rowbtn" onClick={() => admin && setOpen(open === p.id ? null : p.id)} aria-expanded={admin ? open === p.id : undefined}>
-              <div className="col grow">
-                <b>{p.name}</b>
-                <span className="small muted">{conditionLabel(t, p.condition)}{p.region_code ? ` · ${p.region_code}` : ''}</span>
-              </div>
-              <div className="col end">
-                <b className="num">{p.sale_price != null ? formatKip(p.sale_price) : '–'}</b>
-                <span className="small muted num">{t('lowest')} {p.floor_price != null ? formatKip(p.floor_price) : '–'}</span>
-              </div>
-            </button>
-            {admin && open === p.id && <PriceEdit product={p} onSaved={() => { setOpen(null); list.reload(); }} />}
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
-function PriceEdit({ product, onSaved }: { product: Product; onSaved: () => void }) {
+// ---------------------------------------------------------------- prices of one model (Stock → a model)
+export function PriceEdit({ product, onSaved }: { product: Product; onSaved: (p: Product) => void }) {
   const { t } = useApp();
   const [sale, setSale] = useState(kipInput(product.sale_price));
   const [floor, setFloor] = useState(kipInput(product.floor_price));
   const [min, setMin] = useState(String(product.min_stock ?? 0));
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const floorErr = sale && floor && digits(floor) > digits(sale) ? `${t('floorPrice')} > ${t('salePrice')}` : null;
   return (
-    <form className="col gap sub" onSubmit={async (e) => {
+    <form className="form" onSubmit={async (e) => {
       e.preventDefault();
       setErr(null);
-      if (sale && floor && digits(floor) > digits(sale)) return setErr(`${t('floorPrice')} > ${t('salePrice')}`);
+      if (floorErr) return;
       setBusy(true);
       try {
-        await api.updateProduct(product.id, {
-          sale_price: sale ? digits(sale) : null, floor_price: floor ? digits(floor) : null, min_stock: Number(min) || 0,
-        });
-        onSaved();
+        const r = await api.updateProduct(product.id, { sale_price: sale ? digits(sale) : null, floor_price: floor ? digits(floor) : null, min_stock: Number(min) || 0 });
+        onSaved(r.product);
       } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
     }}>
-      <div className="row gap">
-        <label className="field grow"><span>{t('salePrice')}</span>
-          <input inputMode="numeric" value={sale} onChange={(e) => setSale(reformat(e.target.value))} /></label>
-        <label className="field grow"><span>{t('floorPrice')}</span>
-          <input inputMode="numeric" value={floor} onChange={(e) => setFloor(reformat(e.target.value))} /></label>
+      <div className="fields three">
+        <Field label={`${t('salePrice')} (₭)`} icon={Tag}>
+          <input inputMode="numeric" value={sale} onChange={(e) => setSale(reformat(e.target.value))} />
+        </Field>
+        <Field label={`${t('floorPrice')} (₭)`} icon={Banknote} error={floorErr}>
+          <input inputMode="numeric" value={floor} onChange={(e) => setFloor(reformat(e.target.value))} />
+        </Field>
+        <Field label={t('minStock')} icon={Bell}>
+          <input inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value.replace(/\D/g, ''))} />
+        </Field>
       </div>
-      <label className="field"><span>{t('minStock')}</span>
-        <input inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value.replace(/\D/g, ''))} /></label>
-      <button className="btn primary" disabled={busy}>{t('save')}</button>
-      {err && <p className="error">{err}</p>}
+      {err && <Alert>{err}</Alert>}
+      <button className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={busy || !!floorErr}>{t('save')}</button>
     </form>
   );
 }
 
-// ---------------------------------------------------------------- add a model
-const STORAGE = [64, 128, 256, 512, 1024];
-
-export function AddModelScreen({ onBack, onDone }: { onBack: () => void; onDone: () => void }) {
-  const { t } = useApp();
-  const [model, setModel] = useState('iPhone ');
-  const [storage, setStorage] = useState(256);
-  const [colour, setColour] = useState('');
-  const [region, setRegion] = useState('');
-  const [condition, setCondition] = useState<Condition>('new');
-  const [sale, setSale] = useState('');
-  const [floor, setFloor] = useState('');
-  const [min, setMin] = useState('1');
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  return (
-    <>
-      <SubHeader title={t('addModel')} onBack={onBack} />
-      <form className="card" onSubmit={async (e) => {
-        e.preventDefault();
-        setErr(null);
-        if (sale && floor && digits(floor) > digits(sale)) return setErr(`${t('floorPrice')} > ${t('salePrice')}`);
-        setBusy(true);
-        try {
-          await api.addProduct({
-            model: model.trim(), storage_gb: storage, colour: colour.trim(), region_code: region.trim() || null, condition,
-            sale_price: sale ? digits(sale) : null, floor_price: floor ? digits(floor) : null, min_stock: Number(min) || 0,
-          });
-          onDone();
-        } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
-      }}>
-        <label className="field"><span>{t('model')}</span>
-          <input required value={model} onChange={(e) => setModel(e.target.value)} list="model-names" /></label>
-        <datalist id="model-names">
-          {['iPhone 17 Pro Max', 'iPhone 17 Pro', 'iPhone 17', 'iPhone Air', 'iPhone 16 Pro Max', 'iPhone 16 Pro', 'iPhone 16', 'iPhone 16e', 'iPhone 15 Pro Max', 'iPhone 15'].map((m) => <option key={m} value={m} />)}
-        </datalist>
-        <div className="col gap-s">
-          <span className="label">{t('storage')}</span>
-          <div className="chips">
-            {STORAGE.map((s) => (
-              <button type="button" key={s} className={s === storage ? 'chip on' : 'chip'} onClick={() => setStorage(s)}>{s >= 1024 ? '1 TB' : `${s} GB`}</button>
-            ))}
-          </div>
-        </div>
-        <div className="row gap">
-          <label className="field grow"><span>{t('colour')}</span>
-            <input required value={colour} onChange={(e) => setColour(e.target.value)} /></label>
-          <label className="field grow"><span>{t('region')}</span>
-            <input value={region} onChange={(e) => setRegion(e.target.value)} /></label>
-        </div>
-        <div className="col gap-s">
-          <span className="label">{t('condition')}</span>
-          <div className="segmented three">
-            {(['new', 'open_box', 'used'] as Condition[]).map((c) => (
-              <button type="button" key={c} className={c === condition ? 'on' : ''} onClick={() => setCondition(c)}>{conditionLabel(t, c)}</button>
-            ))}
-          </div>
-        </div>
-        <div className="row gap">
-          <label className="field grow"><span>{t('salePrice')}</span>
-            <input inputMode="numeric" value={sale} onChange={(e) => setSale(reformat(e.target.value))} /></label>
-          <label className="field grow"><span>{t('floorPrice')}</span>
-            <input inputMode="numeric" value={floor} onChange={(e) => setFloor(reformat(e.target.value))} /></label>
-        </div>
-        <label className="field"><span>{t('minStock')}</span>
-          <input inputMode="numeric" value={min} onChange={(e) => setMin(e.target.value.replace(/\D/g, ''))} /></label>
-        <button className="btn primary" disabled={busy}>{t('save')}</button>
-        {err && <p className="error">{err}</p>}
-      </form>
-    </>
-  );
-}
-
-// ---------------------------------------------------------------- receive stock
-type Line = { product_id: string; price: string; imeis: string };
+// ---------------------------------------------------------------- receive stock (Stock → Add stock)
+// Each line says what the phones are (model, storage, colour, condition) and
+// what they cost and sell for. The matching product is found, or made on save,
+// so nobody has to set up a model list first.
+type Line = {
+  model: string;
+  storage: number;
+  colour: string;
+  condition: Condition;
+  region: string;
+  price: string; // buying price per phone, purchase currency
+  sale: string; // kip
+  floor: string; // kip
+  /** Prices came from the product on file (or are empty), so follow it when the model changes. */
+  auto: boolean;
+  imeis: string;
+};
 const parseImeis = (s: string) => [...new Set(s.split(/[\s,;]+/).map(normalizeImei).filter(Boolean))];
+const emptyLine = (condition: Condition = 'new'): Line => ({
+  model: '', storage: 0, colour: '', condition, region: '', price: '', sale: '', floor: '', auto: true, imeis: '',
+});
+const matchOf = (l: Line, products: Product[]) => products.find((p) =>
+  same(p.model, l.model) && p.storage_gb === l.storage && same(p.colour, l.colour) && p.condition === l.condition && same(p.region_code, l.region));
+const storageRange = (s: number[]) => (s.length > 1 ? `${storageLabel(s[0])} – ${storageLabel(s[s.length - 1])}` : storageLabel(s[0]));
 
-/** Stays mounted while Add a model is open on top (active=false), so the draft is kept. */
-export function ReceiveScreen({ onBack, onAddModel, active = true }: { onBack: () => void; onAddModel: () => void; active?: boolean }) {
+export function ReceiveScreen({ onBack }: { onBack: () => void }) {
   const { t, me, branch } = useApp();
-  const products = useLoad(() => (active ? api.products() : Promise.resolve(null)), [active]);
-  const [productList, setProductList] = useState<Product[]>([]);
-  useEffect(() => { if (products.data) setProductList(products.data.products); }, [products.data]);
+  const products = useLoad(() => api.products(), []);
+  const productList = useMemo(() => products.data?.products ?? [], [products.data]);
   const suppliers = useLoad(() => api.suppliers(), []);
   const [toBranch, setToBranch] = useState<string>(branch ?? me.branch_id ?? '');
   const [supplier, setSupplier] = useState('');
@@ -195,11 +99,24 @@ export function ReceiveScreen({ onBack, onAddModel, active = true }: { onBack: (
   const [currency, setCurrency] = useState<Currency>('THB');
   const [fx, setFx] = useState('');
   const [shipping, setShipping] = useState('');
-  const [lines, setLines] = useState<Line[]>([{ product_id: '', price: '', imeis: '' }]);
+  const [lines, setLines] = useState<Line[]>([emptyLine()]);
   const [sealed, setSealed] = useState(true);
+  const [tried, setTried] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [scanLine, setScanLine] = useState<number | null>(null);
+
+  // iPhones by year, then other models already on file (other brands).
+  const modelOptions = useMemo<SelectOption[]>(() => {
+    const opts: SelectOption[] = IPHONES.map((m) => ({
+      value: m.name, label: m.name, group: String(m.year), hint: storageRange(m.storage),
+      art: <PhoneArt model={m.name} colour={m.colours[0].name} size={30} />,
+    }));
+    const others = [...new Set(productList.map((p) => p.model.trim()))].filter((m) => !findModel(m) || findModel(m)?.name !== m);
+    for (const m of others.sort()) opts.push({ value: m, label: m, group: t('yourModels'), art: <PhoneArt model={m} size={30} /> });
+    return opts;
+  }, [productList, t]);
 
   const rate = currency === 'LAK' ? 1 : digits(fx);
   // Landed cost preview, the same split the database uses.
@@ -211,101 +128,290 @@ export function ReceiveScreen({ onBack, onAddModel, active = true }: { onBack: (
     return lines.map((l) => { const n = parseImeis(l.imeis).length; const c = n ? costs[i] : 0; i += n; return c; });
   }, [lines, shipping, rate]);
   const count = lines.reduce((a, l) => a + parseImeis(l.imeis).length, 0);
-  const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  const goods = lines.reduce((a, l) => a + parseImeis(l.imeis).length * digits(l.price), 0);
+  const landedTotal = rate ? Math.round((goods + digits(shipping)) * rate) : 0;
+  const cur = currency === 'THB' ? '฿' : '₭';
+
+  /** Change what a line is; prices that came from the product on file follow the new match. */
+  const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => {
+    if (j !== i) return l;
+    const n = { ...l, ...patch };
+    if (patch.model !== undefined && patch.model !== l.model) {
+      const sizes = storageFor(n.model);
+      if (!sizes.includes(n.storage)) n.storage = sizes.includes(256) ? 256 : sizes[0];
+      if (n.colour && !coloursFor(n.model).some((c) => same(c.name, n.colour)) && findModel(n.model)) n.colour = '';
+    }
+    if (n.auto) {
+      const m = matchOf(n, productList);
+      n.sale = m ? kipInput(m.sale_price) : '';
+      n.floor = m ? kipInput(m.floor_price) : '';
+    }
+    return n;
+  }));
+  const setPrice = (i: number, patch: Partial<Pick<Line, 'sale' | 'floor'>>) => setLines((ls) => ls.map((l, j) => {
+    if (j !== i) return l;
+    const n = { ...l, ...patch };
+    return { ...n, auto: !n.sale && !n.floor };
+  }));
+
+  const submit = async () => {
+    setErr(null); setOk(null); setTried(true);
+    if (lines.some((l) => !l.colour.trim())) return setErr(t('pickColour'));
+    const all = lines.flatMap((l) => parseImeis(l.imeis));
+    const bad = all.find((x) => !isValidImei(x));
+    if (bad) return setErr(`${t('invalidImei')}: ${bad}`);
+    const twice = all.find((x, i) => all.indexOf(x) !== i);
+    if (twice) return setErr(`${t('duplicateImei')}: ${twice}`);
+    if (lines.some((l) => !parseImeis(l.imeis).length)) return setErr(t('needImeis'));
+    if (lines.some((l) => l.floor && digits(l.floor) > digits(l.sale))) return setErr(`${t('floorPrice')} > ${t('salePrice')}`);
+    if (!rate) return setErr(t('fxRate'));
+    setBusy(true);
+    try {
+      // Find or make each line's product, and keep its prices up to date.
+      let known = [...productList];
+      const ids: string[] = [];
+      for (const l of lines) {
+        const prices = { sale_price: l.sale ? digits(l.sale) : null, floor_price: l.floor ? digits(l.floor) : null };
+        let p = matchOf(l, known);
+        if (!p) {
+          try {
+            p = (await api.addProduct({
+              model: l.model.trim(), storage_gb: l.storage, colour: l.colour.trim(), region_code: l.region.trim() || null,
+              condition: l.condition, min_stock: 1, ...prices,
+            })).product;
+          } catch (x) {
+            // Someone else just added it: use theirs.
+            known = (await api.products()).products;
+            p = matchOf(l, known);
+            if (!p) throw x;
+          }
+          known.push(p);
+        } else if (p.sale_price !== prices.sale_price || p.floor_price !== prices.floor_price) {
+          p = (await api.updateProduct(p.id, prices)).product;
+          known = known.map((x) => (x.id === p!.id ? p! : x));
+        }
+        ids.push(p.id);
+      }
+      const r = await api.receivePurchase({
+        branch_id: toBranch || undefined, supplier_id: supplier, invoice_no: invoice.trim(), purchased_on: date,
+        currency, fx_to_kip: rate, shipping_cost: digits(shipping),
+        lines: lines.map((l, i) => ({ product_id: ids[i], unit_price: digits(l.price), imeis: parseImeis(l.imeis) })),
+      });
+      // New sealed phones need no checks: put them on sale now.
+      if (sealed) {
+        for (const imei of all) await api.checkIntake(imei, { icloud_off: true, blacklist_clear: true });
+      }
+      const text = `${t('received')}: ${r.devices} ${t('phonesReceived')}`;
+      setOk(text);
+      toast(text);
+      setLines([emptyLine()]);
+      setInvoice(''); setShipping(''); setTried(false);
+      products.reload();
+    } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+  };
 
   return (
     <>
-      <SubHeader title={t('receiveStock')} onBack={onBack} />
-      <form className="col gap" onSubmit={async (e) => {
-        e.preventDefault();
-        setErr(null); setOk(null);
-        const bad = lines.flatMap((l) => parseImeis(l.imeis)).find((x) => !isValidImei(x));
-        if (bad) return setErr(`${t('invalidImei')}: ${bad}`);
-        if (lines.some((l) => !l.product_id || !parseImeis(l.imeis).length)) return setErr(t('pickModel'));
-        if (!rate) return setErr(t('fxRate'));
-        setBusy(true);
-        try {
-          const r = await api.receivePurchase({
-            branch_id: toBranch || undefined, supplier_id: supplier, invoice_no: invoice.trim(), purchased_on: date,
-            currency, fx_to_kip: rate, shipping_cost: digits(shipping),
-            lines: lines.map((l) => ({ product_id: l.product_id, unit_price: digits(l.price), imeis: parseImeis(l.imeis) })),
-          });
-          // New sealed phones need no checks: put them on sale now.
-          if (sealed) {
-            for (const imei of lines.flatMap((l) => parseImeis(l.imeis))) {
-              await api.checkIntake(imei, { icloud_off: true, blacklist_clear: true });
-            }
-          }
-          setOk(`${t('received')}: ${r.devices} ${t('phonesReceived')}`);
-          setLines([{ product_id: '', price: '', imeis: '' }]);
-          setInvoice(''); setShipping('');
-        } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
-      }}>
-        <section className="card">
-          {me.role === 'super_admin' && (
-            <label className="field"><span>{t('branch')}</span>
-              <select required value={toBranch} onChange={(e) => setToBranch(e.target.value)}>
-                <option value="">–</option>
-                {me.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-              </select>
-            </label>
-          )}
-          <label className="field"><span>{t('supplier')}</span>
-            <select required value={supplier} onChange={(e) => setSupplier(e.target.value)}>
-              <option value="">–</option>
-              {suppliers.data?.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.country}</option>)}
-            </select>
-          </label>
-          <div className="row gap">
-            <label className="field grow"><span>{t('invoiceNo')}</span>
-              <input required value={invoice} onChange={(e) => setInvoice(e.target.value)} /></label>
-            <label className="field grow"><span>{t('purchasedOn')}</span>
-              <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} /></label>
-          </div>
-          <div className="segmented two">
-            <button type="button" className={currency === 'THB' ? 'on' : ''} onClick={() => setCurrency('THB')}>฿ THB</button>
-            <button type="button" className={currency === 'LAK' ? 'on' : ''} onClick={() => setCurrency('LAK')}>₭ LAK</button>
-          </div>
-          <div className="row gap">
-            {currency === 'THB' && (
-              <label className="field grow"><span>{t('fxRate')}</span>
-                <input inputMode="decimal" required value={fx} onChange={(e) => setFx(e.target.value.replace(/[^\d.]/g, ''))} /></label>
-            )}
-            <label className="field grow"><span>{t('shipping')} ({currency})</span>
-              <input inputMode="numeric" value={shipping} onChange={(e) => setShipping(reformat(e.target.value))} /></label>
-          </div>
-        </section>
-
-        {lines.map((l, i) => (
-          <section className="card" key={i}>
-            <div className="row gap">
-              <label className="field grow"><span>{t('model')}</span>
-                <select required value={l.product_id} onChange={(e) => setLine(i, { product_id: e.target.value })}>
-                  <option value="">{t('pickModel')}</option>
-                  {productList.map((p) => <option key={p.id} value={p.id}>{variantName(t, p)}</option>)}
-                </select>
-              </label>
-              {lines.length > 1 && (
-                <button type="button" className="btn small ghost" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} aria-label={t('remove')}>✕</button>
+      <SubHeader title={t('addStock')} subtitle={t('receiveStock')} onBack={onBack} />
+      <form className="grid-main" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <div className="stack">
+          <section className="card">
+            <CardHead icon={Receipt} title={t('purchase')} />
+            <div className="fields two">
+              {me.role === 'super_admin' && (
+                <Field label={t('branch')} icon={Store}>
+                  <Select required value={toBranch} onChange={setToBranch} placeholder={t('pickBranch')} label={t('branch')}
+                    options={me.branches.map((b) => ({ value: b.id, label: b.name }))} />
+                </Field>
               )}
+              <Field label={t('supplier')} icon={Factory}>
+                <Select required value={supplier} onChange={setSupplier} placeholder={t('pickSupplier')} label={t('supplier')}
+                  options={(suppliers.data?.suppliers ?? []).map((s) => ({ value: s.id, label: s.name, hint: s.country }))} />
+              </Field>
+              <Field label={t('invoiceNo')} icon={Hash}>
+                <input required value={invoice} onChange={(e) => setInvoice(e.target.value)} autoComplete="off" />
+              </Field>
+              <Field label={t('purchasedOn')} icon={CalendarDays}>
+                <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
+              </Field>
             </div>
-            <label className="field"><span>{t('unitPrice')} ({currency})</span>
-              <input inputMode="numeric" required value={l.price} onChange={(e) => setLine(i, { price: reformat(e.target.value) })} /></label>
-            <label className="field"><span>{t('imeis')} · {parseImeis(l.imeis).length}</span>
-              <textarea className="mono" rows={3} value={l.imeis} onChange={(e) => setLine(i, { imeis: e.target.value })} /></label>
-            {preview[i] > 0 && <span className="small">{t('landedCost')}: <b className="num accent">{formatKip(preview[i])}</b></span>}
           </section>
-        ))}
-        <div className="row gap">
-          <button type="button" className="btn ghost grow" onClick={() => setLines((ls) => [...ls, { product_id: '', price: '', imeis: '' }])}>+ {t('addLine')}</button>
-          <button type="button" className="btn ghost" onClick={onAddModel}>+ {t('addModel')}</button>
+
+          <section className="card">
+            <CardHead icon={Banknote} tone="info" title={t('costsSection')} />
+            <Segmented label={t('currency')} value={currency} onChange={setCurrency} className="block"
+              options={[{ id: 'THB', label: '฿ THB' }, { id: 'LAK', label: '₭ LAK' }]} />
+            <div className="fields two">
+              {currency === 'THB' && (
+                <Field label={t('fxRate')} icon={Banknote}>
+                  <input inputMode="decimal" required value={fx} onChange={(e) => setFx(e.target.value.replace(/[^\d.]/g, ''))} placeholder="680" />
+                </Field>
+              )}
+              <Field label={`${t('shipping')} (${currency})`} icon={Truck} optional={t('optional')}>
+                <input inputMode="numeric" value={shipping} onChange={(e) => setShipping(reformat(e.target.value))} />
+              </Field>
+            </div>
+          </section>
+
+          <h2 className="section-title">{t('phonesSection')}</h2>
+          {lines.map((l, i) => (
+            <LineCard key={i} i={i} l={l} total={lines.length} currency={currency} landed={preview[i] ?? 0} tried={tried}
+              match={l.model && l.colour ? matchOf(l, productList) : undefined} modelOptions={modelOptions}
+              onIdentity={(p) => setLine(i, p)} onPrice={(p) => setPrice(i, p)}
+              onChange={(p) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, ...p } : x)))}
+              onRemove={() => setLines((ls) => ls.filter((_, j) => j !== i))} onScan={() => setScanLine(i)} />
+          ))}
+          <button type="button" className="btn block dashed" onClick={() => setLines((ls) => [...ls, emptyLine(ls[ls.length - 1]?.condition)])}>
+            <Plus size={18} /> {t('addLine')}
+          </button>
         </div>
-        <label className="check"><input type="checkbox" checked={sealed} onChange={(e) => setSealed(e.target.checked)} /> {t('newSealed')}</label>
-        <button className="btn primary" disabled={busy || !count}>{t('receive')} · {count}</button>
-        {err && <p className="error">{err}</p>}
-        {ok && <p className="okmsg">{ok}</p>}
+
+        <aside className="card summary">
+          <CardHead icon={PackagePlus} title={t('summary')} />
+          {lines.some((l) => l.model) && (
+            <ul className="summary-lines">
+              {lines.map((l, i) => l.model && (
+                <li key={i}>
+                  <ColourDot colour={l.colour} model={l.model} />
+                  <span className="grow ellipsis">{l.model}{l.storage ? ` · ${storageLabel(l.storage)}` : ''}</span>
+                  <b className="tnum">× {parseImeis(l.imeis).length}</b>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div>
+            <div className="summary-row"><span className="muted">{t('phoneCount')}</span><b>{count}</b></div>
+            <div className="summary-row"><span className="muted">{t('unitPrice')}</span><b>{cur} {goods.toLocaleString('en-US')}</b></div>
+            <div className="summary-row"><span className="muted">{t('shipping')}</span><b>{cur} {digits(shipping).toLocaleString('en-US')}</b></div>
+            <div className="summary-row summary-total"><span>{t('totalCost')}</span><b className="accent">{landedTotal ? formatKip(landedTotal) : '–'}</b></div>
+          </div>
+          <label className="check check-card">
+            <input type="checkbox" checked={sealed} onChange={(e) => setSealed(e.target.checked)} />
+            <span><PackageCheck size={16} style={{ verticalAlign: '-3px' }} /> {t('newSealed')}</span>
+          </label>
+          {err && <Alert>{err}</Alert>}
+          {ok && (
+            <Alert tone="success">
+              <div className="col gap-s">
+                <span>{ok}</span>
+                <button type="button" className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => navigate('stock')}>{t('backToStock')}</button>
+              </div>
+            </Alert>
+          )}
+          <button className="btn primary lg block" disabled={busy || !count}>
+            <PackagePlus size={18} /> {t('receive')} · {count}
+          </button>
+        </aside>
       </form>
+
+      <ScannerModal open={scanLine !== null} continuous title={t('scanImeis')} onClose={() => setScanLine(null)}
+        onCode={(code) => {
+          if (scanLine === null) return;
+          setLines((ls) => ls.map((l, j) => (j === scanLine && !parseImeis(l.imeis).includes(code) ? { ...l, imeis: `${l.imeis.trim()}${l.imeis.trim() ? '\n' : ''}${code}` } : l)));
+        }} />
     </>
+  );
+}
+
+function LineCard({ i, l, total, currency, landed, tried, match, modelOptions, onIdentity, onPrice, onChange, onRemove, onScan }: {
+  i: number; l: Line; total: number; currency: Currency; landed: number; tried: boolean; match: Product | undefined;
+  modelOptions: SelectOption[];
+  onIdentity: (p: Partial<Line>) => void;
+  onPrice: (p: Partial<Pick<Line, 'sale' | 'floor'>>) => void;
+  onChange: (p: Partial<Line>) => void;
+  onRemove: () => void;
+  onScan: () => void;
+}) {
+  const { t } = useApp();
+  const list = parseImeis(l.imeis);
+  const sizes = storageFor(l.model);
+  const floorErr = l.floor && digits(l.floor) > digits(l.sale) ? `${t('floorPrice')} > ${t('salePrice')}` : null;
+  return (
+    <section className="card line-card">
+      <div className="card-head">
+        <span className="line-num">{i + 1}</span>
+        <div className="grow" style={{ minWidth: 0 }}>
+          <h2 className="ellipsis">{l.model || t('pickModel')}</h2>
+          {l.model && (
+            <p className="card-sub row gap-s" style={{ flexWrap: 'wrap' }}>
+              {l.storage ? storageLabel(l.storage) : ''}
+              {l.colour && <><span aria-hidden>·</span><ColourDot colour={l.colour} model={l.model} /> {l.colour}</>}
+            </p>
+          )}
+        </div>
+        {l.model && l.colour && (match
+          ? <Badge tone="info">{t('knownModel')}</Badge>
+          : <Badge tone="accent" icon={Sparkles}>{t('newModel')}</Badge>)}
+        {total > 1 && <button type="button" className="icon-btn" onClick={onRemove} aria-label={t('remove')}><Trash size={18} /></button>}
+      </div>
+
+      <div className="line-grid">
+        <div className="line-preview" aria-hidden="true">
+          <span className="model-art"><PhoneArt model={l.model} colour={l.colour} size={110} /></span>
+        </div>
+        <div className="col gap">
+          <Field label={t('model')}>
+            <Select required searchable value={l.model} onChange={(v) => onIdentity({ model: v })} onCreate={(v) => onIdentity({ model: v })}
+              options={modelOptions} placeholder={t('pickModel')} searchPlaceholder={t('searchModels')} label={t('model')} />
+          </Field>
+          {l.model && (
+            <>
+              <div className="field">
+                <span className="field-label">{t('storage')}</span>
+                <Segmented label={t('storage')} value={String(l.storage)} onChange={(v) => onIdentity({ storage: Number(v) })} className="block"
+                  options={sizes.map((s) => ({ id: String(s), label: storageLabel(s) }))} />
+              </div>
+              <ColourPicker model={l.model} value={l.colour} onChange={(c) => onIdentity({ colour: c })}
+                error={tried && !l.colour.trim() ? t('pickColour') : null} />
+              <div className="fields two">
+                <div className="field">
+                  <span className="field-label">{t('condition')}</span>
+                  <Segmented label={t('condition')} value={l.condition} onChange={(c) => onIdentity({ condition: c })} className="block"
+                    options={(['new', 'open_box', 'used'] as Condition[]).map((c) => ({ id: c, label: t(conditionKey(c)) }))} />
+                </div>
+                <Field label={t('region')} icon={Globe} optional={t('optional')}>
+                  <input value={l.region} onChange={(e) => onIdentity({ region: e.target.value.toUpperCase() })} placeholder="LL/A" autoComplete="off" />
+                </Field>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="line-section">
+        <span className="line-section-title"><Tag size={15} aria-hidden /> {t('pricesSection')}</span>
+        <div className="fields three">
+          <Field label={`${t('buyPrice')} (${currency})`} icon={Banknote}>
+            <input inputMode="numeric" required value={l.price} onChange={(e) => onChange({ price: reformat(e.target.value) })} />
+          </Field>
+          <Field label={`${t('salePrice')} (₭)`} icon={Tag} hint={t('salePriceHint')}>
+            <input inputMode="numeric" required value={l.sale} onChange={(e) => onPrice({ sale: reformat(e.target.value) })} />
+          </Field>
+          <Field label={`${t('floorPrice')} (₭)`} icon={Banknote} optional={t('optional')} error={floorErr} hint={t('floorPriceHint')}>
+            <input inputMode="numeric" value={l.floor} onChange={(e) => onPrice({ floor: reformat(e.target.value) })} />
+          </Field>
+        </div>
+      </div>
+
+      <Field label={<>{t('imeis')} <Badge tone={list.length ? 'accent' : 'neutral'}>{list.length}</Badge></>}
+        trailing={<button type="button" className="btn soft sm" onClick={onScan}><ScanBarcode size={16} /> {t('scanImeis')}</button>}>
+        <textarea className="mono" rows={3} value={l.imeis} onChange={(e) => onChange({ imeis: e.target.value })} />
+      </Field>
+      {list.length > 0 && (
+        <div className="imei-chips">
+          {list.map((x) => (
+            <span key={x} className={`chip static mono${isValidImei(x) ? '' : ' tone-danger'}`} title={isValidImei(x) ? undefined : t('invalidImei')}>
+              {x}{!isValidImei(x) && <> · {t('notValid')}</>}
+            </span>
+          ))}
+        </div>
+      )}
+      {landed > 0 && (
+        <div className="row between small" style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--primary-soft)' }}>
+          <span>{t('landedCost')}</span><b className="accent tnum">{formatKip(landed)}</b>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -319,38 +425,46 @@ export function SuppliersScreen({ onBack }: { onBack: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   return (
     <>
-      <SubHeader title={t('suppliers')} onBack={onBack} />
-      <section className="card">
-        {list.error && <p className="error">{list.error}</p>}
-        {list.data && !list.data.suppliers.length && <p className="muted">{t('noData')}</p>}
-        {list.data?.suppliers.map((s) => (
-          <div key={s.id} className="line">
-            <span className="grow">{s.name}</span>
-            <span className="muted small">{s.country}</span>
-            {s.phone && <a className="small" href={`tel:${s.phone}`}>{s.phone}</a>}
+      <SubHeader title={t('suppliers')} subtitle={t('suppliersHint')} onBack={onBack} />
+      <div className="grid-main">
+        <section className="card">
+          <CardHead icon={Factory} title={t('suppliers')} subtitle={list.data ? `${list.data.suppliers.length}` : undefined} />
+          {list.error && <Alert>{list.error}</Alert>}
+          {!list.data ? <Skeleton rows={3} height={48} /> : !list.data.suppliers.length ? <EmptyState icon={Factory} title={t('noData')} /> : (
+            <div>
+              {list.data.suppliers.map((s) => (
+                <div key={s.id} className="person">
+                  <Avatar name={s.name} />
+                  <div className="grow"><b>{s.name}</b>{s.phone && <span className="sub">{s.phone}</span>}</div>
+                  <Badge icon={Globe}>{s.country}</Badge>
+                  {s.phone && <a className="icon-btn outlined" href={`tel:${s.phone}`} aria-label={`${t('call')} ${s.name}`}><Phone size={17} /></a>}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+        <form className="card" onSubmit={async (e) => {
+          e.preventDefault();
+          setErr(null);
+          try {
+            await api.addSupplier({ name, country, phone: phone || undefined });
+            setName(''); setPhone('');
+            list.reload();
+            toast(t('saved'));
+          } catch (x) { setErr((x as Error).message); }
+        }}>
+          <CardHead icon={Plus} title={t('addSupplier')} />
+          <Field label={t('name')} icon={User}><input required value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <div className="field">
+            <span className="field-label">{t('country')}</span>
+            <Segmented label={t('country')} value={country} onChange={setCountry} className="block"
+              options={[{ id: 'TH', label: 'Thailand · TH' }, { id: 'LA', label: 'Laos · LA' }]} />
           </div>
-        ))}
-      </section>
-      <form className="card" onSubmit={async (e) => {
-        e.preventDefault();
-        setErr(null);
-        try {
-          await api.addSupplier({ name, country, phone: phone || undefined });
-          setName(''); setPhone('');
-          list.reload();
-        } catch (x) { setErr((x as Error).message); }
-      }}>
-        <h2>{t('addSupplier')}</h2>
-        <label className="field"><span>{t('name')}</span><input required value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <div className="row gap">
-          <label className="field grow"><span>{t('country')}</span>
-            <select value={country} onChange={(e) => setCountry(e.target.value)}><option value="TH">TH</option><option value="LA">LA</option></select>
-          </label>
-          <label className="field grow"><span>{t('phone')}</span><input inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
-        </div>
-        <button className="btn primary">{t('save')}</button>
-        {err && <p className="error">{err}</p>}
-      </form>
+          <Field label={t('phone')} icon={Phone} optional={t('optional')}><input type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></Field>
+          {err && <Alert>{err}</Alert>}
+          <button className="btn primary"><Plus size={18} /> {t('save')}</button>
+        </form>
+      </div>
     </>
   );
 }

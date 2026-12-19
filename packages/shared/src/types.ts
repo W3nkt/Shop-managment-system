@@ -16,12 +16,14 @@ export interface Me {
   branch_id: string | null; // null for the super admin
   branch_name: string | null;
   branches: Branch[]; // every branch for the super admin, one for everyone else
+  needs_mfa?: boolean; // a super admin who has not yet entered the authenticator-app code
 }
 
 /** Admins see cost, profit and stock value; staff do not. */
 export const seesMoney = (role: Role) => role === 'super_admin' || role === 'branch_admin';
 export type Period = 'today' | '7d' | 'month' | 'year';
-export type Channel = 'walk_in' | 'facebook' | 'tiktok' | 'other';
+/** In-store is 'walk_in', online goes by courier; the rest are older orders. */
+export type Channel = 'walk_in' | 'online' | 'facebook' | 'tiktok' | 'other';
 export type PaymentType = 'cash' | 'transfer' | 'cod';
 
 export interface Device {
@@ -50,6 +52,7 @@ export interface BranchRow {
   units_sold: number;
   gross_profit: number;
   waiting_cod: number;
+  gadgets_sold: number;
 }
 
 export interface Dashboard {
@@ -59,11 +62,19 @@ export interface Dashboard {
   gross_profit: number | null;
   margin_pct: number | null;
   units_sold: number;
+  returned_units: number; // sales taken back in the period; not in revenue or profit
+  returned_value: number | null; // null for staff
   prev_gross_profit: number | null;
   daily_profit: { day: string; profit: number }[];
   counts: { ready: number; reserved: number; delivering: number; waiting_cod: number; issues: number };
   stock_units: number;
   stock_value: number | null;
+  /** Gadgets the buyers have in the period (units). Not in units_sold, which counts phones. */
+  gadgets_sold: number;
+  gadget_revenue: number | null; // in revenue too; null for staff
+  gadget_stock_units: number;
+  gadget_stock_value: number | null; // null for staff
+  gadget_low: number; // gadgets below their minimum stock
   cod_by_courier: { courier: string; owed: number; late: boolean; oldest_received_at: string | null }[];
   by_branch: BranchRow[] | null; // super admin viewing all branches
 }
@@ -88,8 +99,201 @@ export interface CodParcel {
   cod_amount: number;
   courier_fee: number;
   status: DeliveryStatus;
+  payment_type: PaymentType;
+  price: number; // sale price after discount
+  sent_at: string;
+  receiver_name: string | null;
+  receiver_phone: string | null;
+  province: string | null; // Lao name
+  district: string | null;
+  courier_branch: string | null;
   received_by_buyer_at: string | null;
+  gadget_qty: number; // gadgets in the parcel with the phone
   late: boolean;
+}
+
+/** An in-store sale: the buyer takes the phone now. Cash is for in-store only. */
+export interface StoreSale {
+  imei: string;
+  price: number;
+  payment: 'cash' | 'transfer';
+  warranty_days: number; // 0 = no warranty
+  customer?: { name?: string; phone?: string };
+  gadgets?: GadgetLine[]; // on the same bill
+}
+
+/** An online sale: the phone goes to the buyer by courier, paid by transfer first or COD. */
+export interface OnlineSale {
+  imei: string;
+  price: number;
+  payment: 'transfer' | 'cod'; // 'cod' = the courier collects the price
+  warranty_days: number; // starts when the buyer receives the phone
+  courier_id: string;
+  courier_branch: string; // the courier's branch where the buyer collects it
+  tracking_no?: string;
+  courier_fee?: number;
+  customer: { name?: string; phone: string; province: string; district: string };
+  gadgets?: GadgetLine[]; // in the parcel with the phone; COD collects them too
+}
+
+/** What became of a sale. Returned and failed sales are not in revenue. */
+export type SaleState = 'sold' | 'delivering' | 'waiting_cod' | 'returned' | 'failed';
+
+export interface SaleRow {
+  /** phone: a phone sale (with the gadgets on its bill). gadgets: a bill of gadgets alone. */
+  kind: 'phone' | 'gadgets';
+  order_item_id: string; // the order's id for a gadget bill
+  bill_no: number;
+  bill_code: string;
+  imei: string | null; // null for a gadget bill
+  product_name: string; // the gadgets, comma separated, for a gadget bill
+  branch_name: string;
+  channel: Channel;
+  payment_type: PaymentType;
+  price: number;
+  created_at: string;
+  sold_at: string | null;
+  refunded_at: string | null;
+  courier: string | null;
+  province: string | null;
+  district: string | null;
+  state: SaleState;
+  return_reason: string | null;
+  gadget_qty: number; // gadgets on the bill, not taken back
+  gadget_total: number;
+}
+
+/**
+ * none: sold without warranty · pending: online, starts on delivery · active ·
+ * expired · void: the sale was returned.
+ */
+export type WarrantyState = 'none' | 'pending' | 'active' | 'expired' | 'void';
+
+/** What a bill prints and the screens show, with or without a phone. */
+interface BillBase {
+  order_id: string;
+  bill_no: number;
+  /** Bill number and signature, e.g. 1024-9f2c0b7e41d5a83c6e10: the receipt's QR code. */
+  bill_code: string;
+  channel: Channel;
+  payment_type: PaymentType;
+  created_at: string;
+  sold_at: string | null;
+  refunded_at: string | null; // a gadget bill: set when every gadget came back
+  /** Gadgets on the bill, with what became of each. */
+  gadgets: BillGadget[];
+  gadgets_total: number;
+  /** Phone after discount + gadgets, as sold (returns not taken off). */
+  total: number;
+  branch_name: string;
+  branch_address: string | null;
+  branch_phone: string | null;
+  seller_name: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  delivery_id: string | null;
+  courier: string | null;
+  tracking_no: string | null;
+  delivery_status: DeliveryStatus | null;
+  cod_amount: number | null;
+  receiver_name: string | null;
+  receiver_phone: string | null;
+  province: string | null;
+  district: string | null;
+  courier_branch: string | null;
+}
+
+/** A phone's latest sale: its bill, with the gadgets sold with it. */
+export interface DeviceSale extends BillBase {
+  kind: 'phone';
+  imei: string;
+  sale_price: number;
+  discount: number;
+  price: number; // the phone after discount
+  warranty_days: number;
+  warranty_until: string | null;
+  warranty_state: WarrantyState;
+  claims_open: number;
+  product_name: string;
+  condition: Condition;
+  grade: string | null;
+  battery_health: number | null;
+  return_reason: string | null;
+}
+
+/** A bill of gadgets alone, sold at the counter. */
+export interface GadgetBill extends BillBase {
+  kind: 'gadgets';
+}
+
+export type Bill = DeviceSale | GadgetBill;
+
+export interface Courier {
+  id: string;
+  name: string;
+  chat_url: string | null;
+}
+
+export interface WarrantyClaim {
+  id: string;
+  issue: string;
+  status: 'open' | 'done';
+  resolution: string | null;
+  created_at: string;
+  resolved_at: string | null;
+  branch_name: string;
+  by: string | null;
+}
+
+/** A bill checked when a buyer claims the warranty. */
+export type WarrantyCheck =
+  | { result: 'bad_code' }
+  | { result: 'forged' | 'not_found'; bill_no: number }
+  | {
+      result: 'ok';
+      /** phone: a phone's bill (warranty). gadgets: gadgets alone (no warranty, state 'none'). */
+      kind: 'phone' | 'gadgets';
+      /** true: the code carried the bill's signature (scanned QR). false: typed bill number. */
+      verified: boolean;
+      code: string;
+      bill_no: number;
+      /** The bill is from the member's own branch (buyer details shown). */
+      mine: boolean;
+      order_id: string | null; // your own branch's bills only
+      branch_name: string;
+      branch_phone: string | null;
+      created_at: string;
+      channel: Channel;
+      payment_type: PaymentType;
+      imei: string | null; // null on a gadget bill
+      product_name: string | null;
+      condition: Condition | null;
+      price: number | null; // the phone after discount
+      gadgets: BillGadget[];
+      total: number;
+      warranty_days: number;
+      warranty_until: string | null;
+      sold_at: string | null;
+      refunded_at: string | null;
+      state: WarrantyState;
+      days_left: number | null;
+      customer_name: string | null;
+      customer_phone: string | null;
+      claims: WarrantyClaim[];
+    };
+
+export interface OpenClaim {
+  id: string;
+  code: string;
+  bill_no: number;
+  issue: string;
+  created_at: string;
+  imei: string;
+  product_name: string;
+  branch_name: string;
+  customer_name: string | null;
+  customer_phone: string | null;
+  warranty_until: string | null;
 }
 
 export type Condition = 'new' | 'open_box' | 'used';
@@ -157,4 +361,99 @@ export interface Person {
   role: Role;
   user_id: string | null;
   signed_in: boolean;
+}
+
+// ---------------------------------------------------------------- gadgets
+/** Accessories counted by quantity per branch, apart from the phones. */
+export type GadgetCategory = 'screen_protector' | 'case' | 'charger' | 'cable' | 'audio' | 'power_bank' | 'other';
+export const GADGET_CATEGORIES: GadgetCategory[] = ['screen_protector', 'case', 'charger', 'cable', 'audio', 'power_bank', 'other'];
+
+export interface Gadget {
+  id: string;
+  category: GadgetCategory;
+  name: string; // e.g. Tempered glass 9H
+  brand: string | null;
+  fits: string | null; // the phones it fits; null = any
+  barcode: string | null;
+  full_name: string; // brand, name · fits
+  sale_price: number | null;
+  floor_price: number | null; // staff cannot sell one below this
+  min_stock: number;
+  active: boolean;
+  qty: number; // in the branch you look at (or all branches)
+  avg_cost: number | null; // landed cost of one; null for staff
+  stock_value: number | null; // null for staff
+  by_branch: { branch_id: string; branch_name: string; qty: number }[];
+}
+
+export interface NewGadget {
+  id?: string; // to change one
+  category: GadgetCategory;
+  name: string;
+  brand?: string | null;
+  fits?: string | null;
+  barcode?: string | null;
+  sale_price: number | null;
+  floor_price: number | null;
+  min_stock: number;
+  active?: boolean;
+}
+
+export type GadgetMoveKind = 'receive' | 'sale' | 'return' | 'failed_delivery' | 'count' | 'transfer_in' | 'transfer_out';
+
+export interface GadgetMove {
+  id: string;
+  branch_name: string;
+  change: number;
+  qty_after: number;
+  kind: GadgetMoveKind;
+  unit_cost: number | null; // admins only
+  invoice_no: string | null;
+  supplier: string | null;
+  bill_no: number | null;
+  bill_code: string | null;
+  note: string | null;
+  at: string;
+  by: string | null;
+}
+
+/** A gadget put on a bill: how many and the price of one, kip. */
+export interface GadgetLine {
+  gadget_id: string;
+  qty: number;
+  price: number;
+}
+
+/** A gadget line on a bill. */
+export interface BillGadget {
+  id: string;
+  gadget_id: string;
+  name: string;
+  category: GadgetCategory;
+  qty: number;
+  unit_price: number;
+  amount: number;
+  sold_at: string | null; // online: when the buyer received the parcel
+  refunded_at: string | null;
+  return_reason: string | null;
+  restocked: boolean | null; // came back on sale
+}
+
+/** Gadgets alone at the counter. */
+export interface GadgetSale {
+  branch_id?: string; // the super admin picks it
+  payment: 'cash' | 'transfer';
+  lines: GadgetLine[];
+  customer?: { name?: string; phone?: string };
+}
+
+/** Gadgets in from a supplier (admins). */
+export interface GadgetReceipt {
+  branch_id?: string; // required for the super admin
+  supplier_id?: string | null;
+  invoice_no?: string;
+  currency: Currency;
+  fx_to_kip: number; // 1 for LAK
+  shipping_cost: number; // in the purchase currency
+  lines: { gadget_id: string; qty: number; unit_price: number }[];
 }

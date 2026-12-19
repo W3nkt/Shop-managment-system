@@ -36,21 +36,46 @@ export function useApp() {
   return v;
 }
 
-/** Load data and reload when deps change. */
+/**
+ * Load data and reload when deps change. The last data stays while new data
+ * loads (loading = true), so screens dim instead of jumping.
+ */
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [n, setN] = useState(0);
   useEffect(() => {
     let live = true;
     setError(null);
+    setLoading(true);
     fn()
       .then((d) => live && setData(d))
-      .catch((e: Error) => live && setError(e.message));
+      .catch((e: Error) => live && setError(e.message))
+      .finally(() => live && setLoading(false));
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, n]);
-  return { data, error, reload: () => setN((x) => x + 1) };
+  return { data, error, loading, reload: () => setN((x) => x + 1) };
+}
+
+/** Date like "18 Dec" in the reader's language. */
+export function shortDate(iso: string, lang: Lang) {
+  return new Date(iso.length === 10 ? `${iso}T00:00:00` : iso).toLocaleDateString(lang === 'lo' ? 'lo-LA' : 'en-GB', { day: 'numeric', month: 'short' });
+}
+
+/** Date like "18 Dec 2026", for bills and warranty dates. */
+export function fullDate(iso: string, lang: Lang) {
+  return new Date(iso.length === 10 ? `${iso}T00:00:00` : iso).toLocaleDateString(lang === 'lo' ? 'lo-LA' : 'en-GB', {
+    day: 'numeric', month: 'short', year: 'numeric', ...(iso.length === 10 ? {} : { timeZone: 'Asia/Vientiane' }),
+  });
+}
+
+/** The shop's name, printed on bills and parcel labels. */
+export const SHOP_NAME = 'Touvang';
+
+export function dateTime(iso: string, lang: Lang) {
+  return new Date(iso).toLocaleString(lang === 'lo' ? 'lo-LA' : 'en-GB', { timeZone: 'Asia/Vientiane', dateStyle: 'medium', timeStyle: 'short' });
 }

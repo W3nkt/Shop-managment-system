@@ -1,17 +1,23 @@
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import type { Me } from '@stock/shared';
+import type { Me, TextKey } from '@stock/shared';
+import {
+  Boxes, Languages, LayoutDashboard, LoaderCircle, LogOut, Moon, ScanBarcode, Settings, Smartphone, Store, Sun, Truck,
+  type LucideIcon,
+} from 'lucide-react';
 import { api, supabase } from './lib/supabase';
 import { AppProvider, useApp } from './lib/app';
-import { Icon, type IconName } from './lib/icons';
+import { useTheme } from './lib/theme';
+import { useRoute, type Tab } from './lib/router';
+import { Alert, Avatar, Toaster } from './components/ui';
+import { Select } from './components/Select';
 import { Login } from './screens/Login';
+import { MfaGate } from './screens/Mfa';
 import { DashboardScreen } from './screens/Dashboard';
 import { StockScreen } from './screens/Stock';
 import { ScanScreen } from './screens/Scan';
 import { CodScreen } from './screens/Cod';
-import { MoreScreen } from './screens/More';
-
-type Tab = 'dashboard' | 'stock' | 'scan' | 'cod' | 'more';
+import { SettingsScreen } from './screens/More';
 
 export function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -30,16 +36,20 @@ export function App() {
     if (session) api.me().then(setMe).catch((e: Error) => setError(e.message));
   }, [session?.user.id]);
 
-  if (session === undefined) return <div className="center muted">…</div>;
+  if (session === undefined) return <Splash />;
   if (!session) return <Login />;
   if (error)
     return (
-      <div className="center col gap">
-        <p className="error">{error}</p>
-        <button className="btn" onClick={() => supabase.auth.signOut()}>Sign out</button>
+      <div className="center-screen">
+        <div className="col gap" style={{ maxWidth: 380 }}>
+          <Alert>{error}</Alert>
+          <button className="btn" onClick={() => supabase.auth.signOut()}><LogOut size={18} /> Sign out</button>
+        </div>
       </div>
     );
-  if (!me) return <div className="center muted">…</div>;
+  if (!me) return <Splash />;
+  // A super admin works only after the authenticator-app code (the database checks it too).
+  if (me.needs_mfa) return <MfaGate email={me.email} onDone={() => api.me().then(setMe)} />;
   return (
     <AppProvider me={me} refreshMe={() => api.me().then(setMe)}>
       <Shell />
@@ -47,59 +57,140 @@ export function App() {
   );
 }
 
-function Shell() {
-  const { t } = useApp();
-  const [tab, setTab] = useState<Tab>('dashboard');
-  const tabs: { id: Tab; icon: IconName; label: string }[] = [
-    { id: 'dashboard', icon: 'dashboard', label: t('dashboard') },
-    { id: 'stock', icon: 'stock', label: t('stock') },
-    { id: 'scan', icon: 'scan', label: t('scan') },
-    { id: 'cod', icon: 'cod', label: t('cod') },
-    { id: 'more', icon: 'more', label: t('more') },
-  ];
+function Splash() {
   return (
-    <div className="app">
-      <main className="screen">
-        {tab === 'dashboard' && <DashboardScreen />}
-        {tab === 'stock' && <StockScreen />}
-        {tab === 'scan' && <ScanScreen />}
-        {tab === 'cod' && <CodScreen />}
-        {tab === 'more' && <MoreScreen />}
-      </main>
-      <nav className="tabbar" aria-label="Main">
-        {tabs.map((x) => (
-          <button key={x.id} className={x.id === tab ? 'tab on' : 'tab'} onClick={() => setTab(x.id)} aria-current={x.id === tab ? 'page' : undefined}>
-            <Icon name={x.icon} />
-            <span>{x.label}</span>
-          </button>
-        ))}
-      </nav>
+    <div className="center-screen">
+      <div className="col gap" style={{ alignItems: 'center' }}>
+        <span className="brand-mark" style={{ width: 48, height: 48, borderRadius: 14 }}><Smartphone size={24} /></span>
+        <LoaderCircle className="spin muted" size={22} aria-label="Loading" />
+      </div>
     </div>
   );
 }
 
-/** Header with the screen title and the branch picker. */
-export function Header({ title }: { title: string }) {
-  const { me, t, branch, setBranch, lang, setLang } = useApp();
+const NAV: { id: Tab; icon: LucideIcon; label: TextKey }[] = [
+  { id: 'dashboard', icon: LayoutDashboard, label: 'dashboard' },
+  { id: 'stock', icon: Boxes, label: 'stock' },
+  { id: 'scan', icon: ScanBarcode, label: 'scan' },
+  { id: 'cod', icon: Truck, label: 'cod' },
+  { id: 'settings', icon: Settings, label: 'settings' },
+];
+
+function Shell() {
+  const { t, me } = useApp();
+  const route = useRoute();
+  const role = me.role === 'super_admin' ? t('superAdmin') : me.role === 'branch_admin' ? t('branchAdmin') : t('staffRole');
+  const screen =
+    route.tab === 'stock' ? <StockScreen param={route.param} />
+    : route.tab === 'scan' ? <ScanScreen imei={route.param} bill={route.bill ?? null} />
+    : route.tab === 'cod' ? <CodScreen />
+    : route.tab === 'settings' ? <SettingsScreen />
+    : <DashboardScreen />;
+
   return (
-    <header className="header">
-      <div className="col">
-        <h1>{title}</h1>
-        {me.role === 'super_admin' ? (
-          <label className="branch-pick">
-            <span className="sr-only">{t('branch')}</span>
-            <select value={branch ?? ''} onChange={(e) => setBranch(e.target.value || null)}>
-              <option value="">{t('allBranches')}</option>
-              {me.branches.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <span className="muted small">{me.branch_name}</span>
-        )}
+    <div className="shell">
+      <aside className="sidebar">
+        <Brand />
+        <nav className="nav" aria-label={t('manage')}>
+          {NAV.map((n) => (
+            <a key={n.id} href={`#/${n.id}`} className={route.tab === n.id ? 'nav-item on' : 'nav-item'} aria-current={route.tab === n.id ? 'page' : undefined}>
+              <n.icon size={20} aria-hidden /> {t(n.label)}
+            </a>
+          ))}
+        </nav>
+        <div className="side-foot">
+          <div className="side-section side-select">
+            <span className="side-label">{t('branch')}</span>
+            <BranchPicker />
+          </div>
+          <div className="side-tools">
+            <ThemeToggle labelled />
+            <LangToggle />
+          </div>
+          <div className="user-chip">
+            <Avatar name={me.name ?? me.email} />
+            <div className="grow" style={{ minWidth: 0 }}>
+              <b className="ellipsis">{me.name ?? me.email}</b>
+              <span className="ellipsis" style={{ display: 'block' }}>{role}</span>
+            </div>
+            <button className="icon-btn sm" onClick={() => supabase.auth.signOut()} aria-label={t('signOut')} title={t('signOut')}><LogOut size={17} /></button>
+          </div>
+        </div>
+      </aside>
+
+      <div className="col" style={{ minWidth: 0 }}>
+        <header className="topbar">
+          <span className="brand-mark" aria-hidden="true"><Smartphone size={18} /></span>
+          <BranchPicker />
+          <span className="grow" />
+          <ThemeToggle />
+          <LangToggle />
+        </header>
+        <main className="main" id="main">
+          <div className="content">{screen}</div>
+        </main>
       </div>
-      <button className="chip" onClick={() => setLang(lang === 'lo' ? 'en' : 'lo')}>{t('language')}</button>
-    </header>
+
+      <nav className="tabbar" aria-label={t('manage')}>
+        {NAV.map((n) => (
+          <a key={n.id} href={`#/${n.id}`} className={`tab${route.tab === n.id ? ' on' : ''}${n.id === 'scan' ? ' is-scan' : ''}`}
+            aria-current={route.tab === n.id ? 'page' : undefined}>
+            <span className="tab-icon"><n.icon size={n.id === 'scan' ? 24 : 21} aria-hidden /></span>
+            <span>{t(n.label)}</span>
+          </a>
+        ))}
+      </nav>
+      <Toaster />
+    </div>
+  );
+}
+
+function Brand() {
+  return (
+    <div className="brand" style={{ padding: '0 6px' }}>
+      <span className="brand-mark" aria-hidden="true"><Smartphone size={19} /></span>
+      <div>
+        <div className="brand-name">Touvang</div>
+        <div className="brand-sub">Shop management</div>
+      </div>
+    </div>
+  );
+}
+
+/** Super admin: switch branch or see all. Everyone else: their branch's name. */
+export function BranchPicker() {
+  const { me, t, branch, setBranch } = useApp();
+  if (me.role !== 'super_admin') {
+    return <span className="branch-static ellipsis"><Store size={16} aria-hidden /> {me.branch_name}</span>;
+  }
+  return (
+    <Select box icon={Store} value={branch ?? ''} onChange={(v) => setBranch(v || null)} aria-label={t('branch')} label={t('branch')}
+      className="branch-select"
+      options={[
+        { value: '', label: t('allBranches') },
+        ...me.branches.map((b) => ({ value: b.id, label: b.name })),
+      ]} />
+  );
+}
+
+export function ThemeToggle({ labelled }: { labelled?: boolean }) {
+  const { t } = useApp();
+  const { resolved, toggle } = useTheme();
+  const Icon = resolved === 'dark' ? Sun : Moon;
+  return (
+    <button type="button" className="tool-btn" onClick={toggle} aria-label={t('toggleTheme')} title={t('toggleTheme')}>
+      <Icon size={18} aria-hidden />
+      {labelled && <span>{resolved === 'dark' ? t('themeLight') : t('themeDark')}</span>}
+    </button>
+  );
+}
+
+function LangToggle() {
+  const { lang, setLang, t } = useApp();
+  return (
+    <button type="button" className="tool-btn" onClick={() => setLang(lang === 'lo' ? 'en' : 'lo')} aria-label={t('languageLabel')} title={t('languageLabel')}>
+      <Languages size={17} aria-hidden />
+      <span>{lang === 'lo' ? 'EN' : 'ລາວ'}</span>
+    </button>
   );
 }

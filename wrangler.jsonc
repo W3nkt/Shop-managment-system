@@ -17,6 +17,8 @@
   // Hourly: tell the owner about COD parcels still not Completed 1 day after
   // "received by buyer".
   "triggers": { "crons": ["0 * * * *"] },
+  // API requests per address: 300 a minute (see apps/api/src/index.ts).
+  "ratelimits": [{ "name": "API_RATE_LIMIT", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } }],
   "vars": {
     "SUPABASE_URL": "https://oqqnrzpcgeawqntiipke.supabase.co",
     "SUPABASE_ANON_KEY": "sb_publishable_JEKw8yj5O93NfQVihKP3Zg_lWYzNQYJ"
