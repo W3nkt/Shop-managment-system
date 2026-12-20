@@ -4,6 +4,7 @@ import { formatKip, placeLabel, type CodParcel } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { dateTime, useApp, useLoad } from '../lib/app';
 import { Alert, Badge, CardHead, EmptyState, Field, PageHeader, Skeleton, Stat, toast } from '../components/ui';
+import { ParcelPhotos } from '../components/Photos';
 import { CourierLogo } from '../components/CourierLogo';
 
 /** Where the parcel goes: district, province · courier branch. */
@@ -133,13 +134,19 @@ export function CodScreen() {
                   </span>
                 </span>
                 <span className="row gap-s parcel-actions">
-                  <button type="button" className="btn sm primary" onClick={() => act(() => api.markReceivedByBuyer(p.delivery_id), `${t('receivedByBuyer')} ✓`)}>
+                  <button type="button" className="btn sm primary" disabled={!p.photos?.some((x) => x.kind === 'packed')}
+                    title={p.photos?.some((x) => x.kind === 'packed') ? undefined : t('needPackedPhoto')}
+                    onClick={() => act(() => api.markReceivedByBuyer(p.delivery_id), `${t('receivedByBuyer')} ✓`)}>
                     <PackageCheck size={16} /> {t('markReceived')}
                   </button>
                   <button type="button" className="btn sm danger" onClick={() => act(() => api.markDeliveryFailed(p.delivery_id), `${t('markFailed')} ✓`)}>
                     <PackageX size={16} /> <span className="hide-sm">{t('markFailed')}</span>
                   </button>
                 </span>
+                <div className="parcel-evidence">
+                  <ParcelPhotos deliveryId={p.delivery_id} photos={p.photos ?? []} onChange={reload} />
+                  {!p.photos?.some((x) => x.kind === 'packed') && <p className="field-hint t-warn">{t('needPackedPhoto')}</p>}
+                </div>
               </div>
             ))}
           </section>

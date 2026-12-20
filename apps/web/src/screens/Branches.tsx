@@ -1,7 +1,7 @@
 import { forwardRef, lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import {
   Banknote, CalendarCheck, CalendarClock, CalendarDays, ChevronRight, Clock, Contact, ExternalLink, FileText, Link, LoaderCircle, LocateFixed,
-  Mail, Map as MapIcon, MapPin, MapPinned, MessageCircle, Navigation, PackageCheck, Phone, Plus, Save, Send, Shield, Sparkles, Store,
+  Mail, Map as MapIcon, MapPin, MapPinned, MessageCircle, Navigation, PackageCheck, Phone, Plus, Save, Shield, Sparkles, Store,
   Sunrise, Sunset, Trash, Upload, User, UserPlus, Users, Wallet,
   type LucideIcon, type LucideProps,
 } from 'lucide-react';
@@ -188,7 +188,7 @@ export function BranchScreen({ id, onBack }: { id: string; onBack: () => void })
   );
 }
 
-const TEXT_FIELDS = ['name', 'address', 'phone', 'map_url', 'opening_hours', 'whatsapp', 'facebook', 'telegram_chat_id'] as const;
+const TEXT_FIELDS = ['name', 'address', 'phone', 'map_url', 'opening_hours', 'whatsapp', 'facebook'] as const;
 type TextField = (typeof TEXT_FIELDS)[number];
 
 function initialForm(b: BranchDetail) {
@@ -352,9 +352,6 @@ function BranchForm({ b, onSaved, aside }: { b: BranchDetail; onSaved: () => voi
               <input type="url" inputMode="url" value={f.facebook} onChange={set('facebook')} placeholder="facebook.com/…" />
             </Field>
             <HoursField key={version} value={f.opening_hours} onChange={(v) => setF((x) => ({ ...x, opening_hours: v }))} />
-            <Field label={t('telegramChat')} icon={Send} hint={t('telegramHint')} optional={t('optional')}>
-              <input className="mono" value={f.telegram_chat_id} onChange={set('telegram_chat_id')} placeholder="-1001234567890" autoComplete="off" />
-            </Field>
           </section>
         </div>
 

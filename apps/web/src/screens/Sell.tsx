@@ -1,25 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  Banknote, Check, Globe, HandCoins, Hash, Headphones, Info, Landmark, LoaderCircle, MapPin, PackageCheck, PackageX, Phone, Printer,
+  Banknote, Camera, Globe, HandCoins, Hash, Headphones, Info, LoaderCircle, MapPin, PackageCheck, PackageX, Phone, Printer,
   ReceiptText, Send, ShieldCheck, ShoppingBag, Sticker, Store, Truck, Undo2, UserRound,
 } from 'lucide-react';
 import {
-  findProvince, formatKip, placeLabel, PROVINCES, seesMoney, type DeviceSale, type PaymentType, type Place, type TextKey, type WarrantyState,
+  formatKip, formatThb, placeLabel, seesMoney, type Currency, type DeviceSale, type PaymentType, type TextKey, type WarrantyState,
 } from '@stock/shared';
 import { api } from '../lib/supabase';
-import { dateTime, fullDate, useApp, useLoad } from '../lib/app';
+import { dateTime, fullDate, useApp } from '../lib/app';
 import { DEFAULT_WARRANTY, padBill, WARRANTY_CHOICES, warrantyLabel } from '../lib/bill';
 import { Alert, Badge, CardHead, Field, Segmented } from '../components/ui';
-import { Select, type SelectOption } from '../components/Select';
-import { CourierLogo, courierRank } from '../components/CourierLogo';
+import { CourierLogo } from '../components/CourierLogo';
 import { billTotal, PrintModal, type PrintDoc } from './Print';
+import { PayCurrency, payFields, thbDue, useThbQuote } from '../components/Baht';
+import { ParcelPhotos } from '../components/Photos';
+import {
+  AddressFields, BLANK_SHIP, BuyerFields, buyerIn, CourierPicker, digitsOf, kipInput, ModeCards, payFor, payOptions, rememberCourier,
+  shipErrors, shipPayload, useCouriers, type SellMode, type ShipTo,
+} from '../components/Shipping';
 import { BillGadgets, cartLinesIn, cartProblem, cartTotal, cartUnits, GadgetCart, type CartLine } from './Gadgets';
 
-type Mode = 'store' | 'online';
-const LAST_COURIER = 'lastCourier';
 const LAST_WARRANTY = 'lastWarranty';
-const digitsOf = (v: string) => v.replace(/\D/g, '');
-const kipInput = (v: string) => { const d = digitsOf(v); return d ? Number(d).toLocaleString('en-US') : ''; };
 const addDays = (ymd: string, n: number) => {
   const d = new Date(`${ymd}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -37,17 +38,11 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
 }) {
   const { t, lang, me } = useApp();
   const [gadgets, setGadgets] = useState<CartLine[]>([]);
-  const [mode, setMode] = useState<Mode>('store');
+  const [mode, setMode] = useState<SellMode>('store');
   const [price, setPrice] = useState(salePrice != null ? salePrice.toLocaleString('en-US') : '');
   const [payment, setPayment] = useState<PaymentType>('cash');
-  const [courierId, setCourierId] = useState('');
-  const [phone, setPhone] = useState('');
-  const [name, setName] = useState('');
-  const [province, setProvince] = useState('');
-  const [district, setDistrict] = useState('');
-  const [branch, setBranch] = useState('');
-  const [tracking, setTracking] = useState('');
-  const [fee, setFee] = useState('');
+  const [currency, setCurrency] = useState<Currency>('LAK');
+  const [ship, setShip] = useState<ShipTo>(BLANK_SHIP);
   const [warranty, setWarranty] = useState(() => {
     const last = Number(localStorage.getItem(LAST_WARRANTY));
     return (WARRANTY_CHOICES as readonly number[]).includes(last) && localStorage.getItem(LAST_WARRANTY) !== null ? last : DEFAULT_WARRANTY;
@@ -61,43 +56,13 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
   const tooLow = floorPrice != null && kip > 0 && kip < floorPrice;
   const extra = cartTotal(gadgets);
   const total = kip + extra;
+  // COD is collected in kip; baht only when the buyer pays at the counter or by transfer.
+  const thb = useThbQuote();
+  const cur: Currency = payment === 'cod' ? 'LAK' : currency;
+  const due = thbDue(cur, thb.quote, total);
+  const { couriers, loaded, courier } = useCouriers(ship, setShip);
 
-  const { data: courierData } = useLoad(() => api.couriers(), []);
-  const couriers = useMemo(
-    () => [...(courierData?.couriers ?? [])].sort((a, b) => courierRank(a.name) - courierRank(b.name) || a.name.localeCompare(b.name)),
-    [courierData],
-  );
-  // Start with the courier used last time, if it is still in the list.
-  useEffect(() => {
-    const last = localStorage.getItem(LAST_COURIER);
-    if (!courierId && last && couriers.some((c) => c.id === last)) setCourierId(last);
-  }, [couriers, courierId]);
-  const courier = couriers.find((c) => c.id === courierId);
-
-  // Cash is for in-store sales; COD only for online ones.
-  const pickMode = (m: Mode) => {
-    setMode(m);
-    if (m === 'online' && payment === 'cash') setPayment('cod');
-    if (m === 'store' && payment === 'cod') setPayment('cash');
-  };
-
-  const placeOption = (p: Place): SelectOption => ({
-    value: p.lo,
-    label: lang === 'lo' ? p.lo : p.en,
-    hint: lang === 'lo' ? p.en : p.lo,
-    keywords: `${p.en} ${p.lo}`,
-  });
-  const provinceOptions = useMemo(() => PROVINCES.map(placeOption), [lang]); // eslint-disable-line react-hooks/exhaustive-deps
-  const districtOptions = useMemo(() => findProvince(province)?.districts.map(placeOption) ?? [], [province, lang]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const errors = {
-    price: kip > 0 ? null : t('needPrice'),
-    courier: online && !courier ? t('pickCourier') : null,
-    phone: online && digitsOf(phone).length < 8 ? t('needPhone') : null,
-    province: online && !province ? t('pickProvince') : null,
-    district: online && !district ? t('pickDistrict') : null,
-    branch: online && !branch.trim() ? t('needCourierBranch') : null,
-  };
+  const errors = { price: kip > 0 ? null : t('needPrice'), ...shipErrors(ship, online, courier, t) };
   const show = (k: keyof typeof errors) => (tried ? errors[k] : null);
   const invalid = Object.values(errors).some(Boolean);
 
@@ -108,35 +73,33 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
     const problem = cartProblem(gadgets, seesMoney(me.role), t);
     if (problem) return setErr(problem);
     const lines = gadgets.length ? cartLinesIn(gadgets) : undefined;
+    const pay = payFields(cur, thb.quote);
+    if (!pay) return setErr(t('thbNoRate'));
     setBusy(true);
     try {
       if (online) {
         await api.sellOnline({
           imei, price: kip, payment: payment === 'transfer' ? 'transfer' : 'cod', warranty_days: warranty,
-          courier_id: courier!.id, courier_branch: branch.trim(),
-          tracking_no: tracking.trim() || undefined, courier_fee: Number(digitsOf(fee)) || undefined,
-          customer: { phone: phone.trim(), name: name.trim() || undefined, province, district }, gadgets: lines,
+          ...shipPayload(ship), gadgets: lines, ...pay,
         });
-        localStorage.setItem(LAST_COURIER, courier!.id);
+        rememberCourier(courier!.id);
         onDone(`${t('sendWith')} ${courier!.name} ✓`);
       } else {
         await api.sellInStore({
           imei, price: kip, payment: payment === 'transfer' ? 'transfer' : 'cash', warranty_days: warranty,
-          customer: phone.trim() ? { phone: phone.trim(), name: name.trim() || undefined } : undefined, gadgets: lines,
+          customer: buyerIn(ship), gadgets: lines, ...pay,
         });
         onDone(`${t('soldDone')} ✓`);
       }
       localStorage.setItem(LAST_WARRANTY, String(warranty));
     } catch (x) {
       setErr((x as Error).message);
+      if (cur === 'THB') thb.reload(); // the rate may have moved: show the new amount
     } finally {
       setBusy(false);
     }
   }
 
-  const payOptions: { id: PaymentType; label: string; icon: typeof Banknote }[] = online
-    ? [{ id: 'transfer', label: t('bankTransfer'), icon: Landmark }, { id: 'cod', label: t('payCod'), icon: HandCoins }]
-    : [{ id: 'cash', label: t('cash'), icon: Banknote }, { id: 'transfer', label: t('bankTransfer'), icon: Landmark }];
   // In the shop the warranty starts today (Vientiane's date, as the database counts it).
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Vientiane' });
   const warrantyHint = warranty === 0 ? t('noWarrantyLong')
@@ -146,26 +109,7 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
   return (
     <form className="form section-top" noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <CardHead icon={ShoppingBag} title={t('sellPhone')} />
-
-      <div className="field">
-        <span className="field-label" id="sell-how">{t('sellHow')}</span>
-        <div className="choice-cards" role="radiogroup" aria-labelledby="sell-how">
-          {([
-            ['store', Store, t('inStore'), t('inStoreHint')],
-            ['online', Globe, t('online'), t('onlineHint')],
-          ] as const).map(([id, Icon, title, sub]) => (
-            <button key={id} type="button" role="radio" aria-checked={mode === id} className={mode === id ? 'choice-card on' : 'choice-card'}
-              onClick={() => pickMode(id)}>
-              <span className="choice-icon"><Icon size={20} aria-hidden /></span>
-              <span className="col grow">
-                <b>{title}</b>
-                <span className="small muted">{sub}</span>
-              </span>
-              <span className="choice-check" aria-hidden="true">{mode === id && <Check size={14} strokeWidth={3} />}</span>
-            </button>
-          ))}
-        </div>
-      </div>
+      <ModeCards mode={mode} onPick={(m) => { setMode(m); setPayment(payFor(m, payment)); }} />
 
       <Field label={t('price')} icon={Banknote} error={show('price') ?? (tooLow ? `${t('floorPrice')}: ${formatKip(floorPrice!)}` : null)}
         hint={floorPrice != null ? `${t('floorPrice')}: ${formatKip(floorPrice)}` : undefined}>
@@ -174,11 +118,13 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
 
       <div className="field">
         <span className="field-label">{t('payment')}</span>
-        <Segmented label={t('payment')} value={payment} onChange={setPayment} className="block pay-seg" options={payOptions} />
+        <Segmented label={t('payment')} value={payment} onChange={setPayment} className="block pay-seg" options={payOptions(online, t)} />
         {online && (
-          <p className="field-hint row gap-xs"><Info size={13} aria-hidden /> {payment === 'cod' ? t('codCollects') : t('paidFirst')}</p>
+          <p className="field-hint row gap-xs"><Info size={13} aria-hidden /> {payment === 'cod' ? `${t('codCollects')} · ${t('codKipOnly')}` : t('paidFirst')}</p>
         )}
       </div>
+
+      {payment !== 'cod' && <PayCurrency value={currency} onChange={setCurrency} quote={thb.quote} totalKip={total} />}
 
       <div className="field">
         <span className="field-label row gap-xs" id="sell-warranty"><ShieldCheck size={14} aria-hidden /> {t('warranty')}</span>
@@ -202,77 +148,19 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
         )}
       </div>
 
-      {online && (
-        <div className="line-section">
-          <span className="line-section-title" id="sell-courier"><Truck size={15} aria-hidden /> {t('courier')}</span>
-          <div className="courier-grid" role="radiogroup" aria-labelledby="sell-courier" aria-invalid={!!show('courier')}>
-            {couriers.map((c) => (
-              <button key={c.id} type="button" role="radio" aria-checked={c.id === courierId}
-                className={c.id === courierId ? 'courier-opt on' : 'courier-opt'} onClick={() => setCourierId(c.id)}>
-                <CourierLogo name={c.name} size={36} />
-                <span className="grow">{c.name}</span>
-                <span className="choice-check" aria-hidden="true">{c.id === courierId && <Check size={14} strokeWidth={3} />}</span>
-              </button>
-            ))}
-            {!courierData && [0, 1, 2, 3].map((i) => <div key={i} className="skeleton" style={{ height: 58 }} />)}
-          </div>
-          {show('courier') && <p className="field-hint is-error">{show('courier')}</p>}
-        </div>
-      )}
-
-      <div className="line-section">
-        <span className="line-section-title"><UserRound size={15} aria-hidden /> {t('buyer')}</span>
-        <div className="fields two">
-          <Field label={t('buyerPhone')} icon={Phone} optional={online ? undefined : t('optional')} error={show('phone')}>
-            <input type="tel" inputMode="tel" autoComplete="off" placeholder="020 5555 1234" value={phone}
-              onChange={(e) => setPhone(e.target.value.replace(/[^\d\s+()-]/g, ''))} />
-          </Field>
-          <Field label={t('buyerName')} icon={UserRound} optional={t('optional')}>
-            <input autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
-          </Field>
-        </div>
-      </div>
-
-      {online && (
-        <div className="line-section">
-          <span className="line-section-title"><MapPin size={15} aria-hidden /> {t('deliveryAddress')}</span>
-          <div className="fields two">
-            <Field label={t('province')} error={show('province')}>
-              <Select value={province} label={t('province')} placeholder={t('pickProvince')} searchable searchPlaceholder={t('searchProvince')}
-                options={provinceOptions}
-                onChange={(v) => {
-                  setProvince(v);
-                  if (!findProvince(v)?.districts.some((d) => d.lo === district)) setDistrict('');
-                }} />
-            </Field>
-            <Field label={t('district')} error={show('district')} hint={!province ? t('pickProvinceFirst') : undefined}>
-              <Select value={district} label={t('district')} placeholder={t('pickDistrict')} searchable searchPlaceholder={t('searchDistrict')}
-                disabled={!province} options={districtOptions} onChange={setDistrict} />
-            </Field>
-          </div>
-          <Field label={t('courierBranch')} icon={Store} error={show('branch')} hint={t('courierBranchHint')}>
-            <input autoComplete="off" value={branch} onChange={(e) => setBranch(e.target.value)} />
-          </Field>
-          <div className="fields two">
-            <Field label={t('trackingNo')} icon={Hash} optional={t('optional')}>
-              <input className="mono" autoComplete="off" value={tracking} onChange={(e) => setTracking(e.target.value)} />
-            </Field>
-            <Field label={t('courierFee')} icon={Truck} optional={t('optional')} hint={t('courierFeeHint')}>
-              <input inputMode="numeric" value={fee} onChange={(e) => setFee(kipInput(e.target.value))} />
-            </Field>
-          </div>
-        </div>
-      )}
+      {online && <CourierPicker couriers={couriers} loaded={loaded} value={ship.courierId} onChange={(id) => setShip({ ...ship, courierId: id })} error={show('courier')} />}
+      <BuyerFields ship={ship} onChange={setShip} online={online} show={show} />
+      {online && <AddressFields ship={ship} onChange={setShip} show={show} />}
 
       {err && <Alert>{err}</Alert>}
       <div className="sell-foot">
-        {online && province && district && (
-          <span className="small muted row gap-xs ellipsis"><MapPin size={13} aria-hidden /> {placeLabel(province, district, lang)}{branch.trim() ? ` · ${branch.trim()}` : ''}</span>
+        {online && ship.province && ship.district && (
+          <span className="small muted row gap-xs ellipsis"><MapPin size={13} aria-hidden /> {placeLabel(ship.province, ship.district, lang)}{ship.branch.trim() ? ` · ${ship.branch.trim()}` : ''}</span>
         )}
         <button className="btn primary lg block" disabled={busy}>
           {busy ? <LoaderCircle className="spin" size={18} /> : online ? <Send size={18} /> : <ShoppingBag size={18} />}
           <span className="ellipsis">
-            {online ? `${t('sendWith')} ${courier?.name ?? t('courier')}` : t('sell')}{total ? ` · ${formatKip(total)}` : ''}
+            {online ? `${t('sendWith')} ${courier?.name ?? t('courier')}` : t('sell')}{total ? ` · ${due != null ? formatThb(due) : formatKip(total)}` : ''}
           </span>
         </button>
       </div>
@@ -308,6 +196,9 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
   };
   const online = sale.channel !== 'walk_in';
   const refunded = !!sale.refunded_at;
+  const [photos, setPhotos] = useState(sale.delivery_photos ?? []);
+  useEffect(() => setPhotos(sale.delivery_photos ?? []), [sale.delivery_photos]);
+  const packed = photos.some((p) => p.kind === 'packed');
   const lines = sale.gadgets ?? [];
   const payLabel = sale.payment_type === 'cod' ? t('payCod') : sale.payment_type === 'transfer' ? t('bankTransfer') : t('cash');
   const phone = online ? sale.receiver_phone : sale.customer_phone;
@@ -364,9 +255,16 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
         </div>
       ) : null}
       <BillGadgets lines={lines} canReturn onChanged={onDone} />
+      {sale.delivery_id && (
+        <div className="line-section">
+          <span className="line-section-title"><Camera size={15} aria-hidden /> {t('parcelPhotos')}</span>
+          <ParcelPhotos deliveryId={sale.delivery_id} photos={photos} onChange={setPhotos} />
+          {sale.delivery_status === 'out_for_delivery' && !packed && <p className="field-hint t-warn">{t('needPackedPhoto')}</p>}
+        </div>
+      )}
       {sale.delivery_id && sale.delivery_status === 'out_for_delivery' && (
         <div className="row gap-s">
-          <button type="button" className="btn primary grow" disabled={busy}
+          <button type="button" className="btn primary grow" disabled={busy || !packed}
             onClick={() => act(() => api.markReceivedByBuyer(sale.delivery_id!), `${t('receivedByBuyer')} ✓`)}>
             <PackageCheck size={18} /> {t('markReceived')}
           </button>

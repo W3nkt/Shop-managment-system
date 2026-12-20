@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Phone, Printer, ReceiptText, ShieldCheck, Sticker } from 'lucide-react';
-import { formatKip, placeLabel, type Bill, type DeviceSale } from '@stock/shared';
+import { formatKip, formatThb, placeLabel, type Bill, type DeviceSale } from '@stock/shared';
 import { dateTime, fullDate, SHOP_NAME, useApp } from '../lib/app';
 import { billUrl, padBill, phoneUrl, warrantyLabel } from '../lib/bill';
 import { printElement } from '../lib/print';
@@ -8,6 +8,7 @@ import { conditionKey } from '../lib/status';
 import { Modal, Segmented } from '../components/ui';
 import { CourierLogo } from '../components/CourierLogo';
 import { Qr } from '../components/Qr';
+import { LogoMono } from '../components/Logo';
 
 export type PrintDoc = 'receipt' | 'label';
 type Paper = { id: string; label: string; w: number; h?: number; fixed?: boolean };
@@ -40,7 +41,7 @@ export function PrintModal({ open, onClose, sale, start = 'receipt' }: {
   open: boolean; onClose: () => void; sale: Bill; start?: PrintDoc;
 }) {
   const { t } = useApp();
-  const online = isPhone(sale) && !!sale.delivery_id;
+  const online = !!sale.delivery_id; // a parcel: phone, or gadgets alone
   const [doc, setDoc] = useState<PrintDoc>(start);
   const [picked, setPicked] = useState<Record<PrintDoc, string>>(() => ({
     receipt: localStorage.getItem(paperKey('receipt')) ?? DEFAULT_PAPER.receipt,
@@ -85,7 +86,7 @@ export function PrintModal({ open, onClose, sale, start = 'receipt' }: {
       <PaperStage watch={`${shown}-${paper.id}`}>
         <div ref={paperRef} className={`paper paper-${paper.id}${paper.fixed ? ' fixed' : ''}`}
           style={{ width: `${paper.w}mm`, height: paper.fixed ? `${paper.h}mm` : undefined, minHeight: !paper.fixed && paper.h ? `${paper.h}mm` : undefined }}>
-          {shown === 'receipt' || !isPhone(sale) ? <Receipt sale={sale} /> : <ParcelLabel sale={sale} />}
+          {shown === 'receipt' ? <Receipt sale={sale} /> : <ParcelLabel sale={sale} />}
         </div>
       </PaperStage>
       <p className="field-hint">{t('printHint')}</p>
@@ -138,6 +139,7 @@ export function Receipt({ sale }: { sale: Bill }) {
   return (
     <div className="rc">
       <header className="rc-head">
+        <LogoMono className="rc-logo" />
         <div className="rc-shop">{SHOP_NAME}</div>
         <div className="rc-branch">{sale.branch_name}</div>
         {sale.branch_address && <div className="rc-small">{sale.branch_address}</div>}
@@ -177,6 +179,10 @@ export function Receipt({ sale }: { sale: Bill }) {
       <div className="rc-total"><span>{t('total')}</span><b>{formatKip(billTotal(sale))}</b></div>
       <dl className="rc-kv">
         <dt>{t('payment')}</dt><dd>{pay}</dd>
+        {sale.pay_currency === 'THB' && sale.paid_thb != null && <>
+          <dt>{t('paidInThb')}</dt><dd className="rc-big">{formatThb(sale.paid_thb)}</dd>
+          {sale.thb_rate != null && <><dt>{t('rateWord')}</dt><dd>{Number(sale.thb_rate).toFixed(2)} ₭/฿</dd></>}
+        </>}
         {online && sale.courier && <><dt>{t('delivery')}</dt><dd>{sale.courier}</dd></>}
       </dl>
       {phone && (
@@ -210,10 +216,12 @@ export function Receipt({ sale }: { sale: Bill }) {
  * The sticker on the parcel, for the courier. In Lao and English whatever the
  * app's language. It names no model, so the box does not advertise an iPhone.
  */
-export function ParcelLabel({ sale }: { sale: DeviceSale }) {
+export function ParcelLabel({ sale }: { sale: Bill }) {
   const cod = sale.payment_type === 'cod' && (sale.cod_amount ?? 0) > 0;
-  // Gadgets that go in the box with the phone (a failed parcel's are back in stock).
+  const phone = isPhone(sale);
+  // Gadgets that go in the box (a failed parcel's are back in stock).
   const extra = linesOf(sale).filter((g) => !g.refunded_at || g.sold_at).reduce((a, g) => a + g.qty, 0);
+  const acc = `${extra} accessor${extra === 1 ? 'y' : 'ies'}`;
   const lo = placeLabel(sale.province, sale.district, 'lo');
   const en = placeLabel(sale.province, sale.district, 'en');
   return (
@@ -247,12 +255,12 @@ export function ParcelLabel({ sale }: { sale: DeviceSale }) {
           <div>ເລກບິນ · Bill <b className="lb-mono">{padBill(sale.bill_no)}</b> · {new Date(sale.created_at).toLocaleDateString('en-GB', { timeZone: 'Asia/Vientiane' })}</div>
           {sale.tracking_no && <div className="lb-track">{sale.tracking_no}</div>}
           <div className="lb-fragile">
-            {extra > 0
-              ? `1 × ໂທລະສັບ + ${extra} × ອຸປະກອນເສີມ · ລະວັງແຕກ — 1 phone + ${extra} accessor${extra === 1 ? 'y' : 'ies'} · Fragile`
+            {!phone ? `${extra} × ອຸປະກອນເສີມ · ລະວັງແຕກ — ${acc} · Fragile`
+              : extra > 0 ? `1 × ໂທລະສັບ + ${extra} × ອຸປະກອນເສີມ · ລະວັງແຕກ — 1 phone + ${acc} · Fragile`
               : '1 × ໂທລະສັບ · ລະວັງແຕກ — 1 phone · Fragile'}
           </div>
         </div>
-        <Qr value={phoneUrl(sale.imei)} size="20mm" label={sale.imei} />
+        {phone ? <Qr value={phoneUrl(sale.imei)} size="20mm" label={sale.imei} /> : <Qr value={billUrl(sale.bill_code)} size="20mm" label={sale.bill_code} />}
       </footer>
     </div>
   );

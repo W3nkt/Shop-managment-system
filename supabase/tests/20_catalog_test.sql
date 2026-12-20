@@ -76,6 +76,6 @@ exception when insufficient_privilege then raise notice 'ok: branch admin cannot
 end $$;
 reset role; select pg_temp.as_user(1); set role authenticated;
 insert into storage.objects (bucket_id, name) values ('contracts', 'b/contract.pdf');
-select pg_temp.check((select count(*) from storage.objects) = 1, 'super admin uploads a contract');
+select pg_temp.check((select count(*) from storage.objects where bucket_id = 'contracts') = 1, 'super admin uploads a contract');
 reset role;
 \echo CATALOG TESTS PASSED

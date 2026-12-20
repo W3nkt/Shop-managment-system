@@ -14,17 +14,20 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  // Hourly: tell the owner about COD parcels still not Completed 1 day after
-  // "received by buyer".
+  // Hourly: read the BCEL baht rate, and send a web push about COD parcels still
+  // not Completed 1 day after "received by buyer".
   "triggers": { "crons": ["0 * * * *"] },
   // API requests per address: 300 a minute (see apps/api/src/index.ts).
   "ratelimits": [{ "name": "API_RATE_LIMIT", "namespace_id": "1001", "simple": { "limit": 300, "period": 60 } }],
   "vars": {
     "SUPABASE_URL": "https://oqqnrzpcgeawqntiipke.supabase.co",
-    "SUPABASE_ANON_KEY": "sb_publishable_JEKw8yj5O93NfQVihKP3Zg_lWYzNQYJ"
+    "SUPABASE_ANON_KEY": "sb_publishable_JEKw8yj5O93NfQVihKP3Zg_lWYzNQYJ",
+    // Web push: the public half of the shop's VAPID key (browsers subscribe with it).
+    "VAPID_PUBLIC_KEY": "BGXoVU0F8-erNDgVrBKMtJyzNryxL8jcRJ5A2gvjphxRmImxiPJO2NXdbQfUA8MZvxwsIzL9n7Xl4AB_j3CrZqw"
   },
   // Secrets, set with `npx wrangler secret put NAME`, never in this file:
-  //   SUPABASE_SERVICE_ROLE_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+  //   SUPABASE_SERVICE_ROLE_KEY (the hourly jobs), VAPID_PRIVATE_KEY (web push;
+  //   for local runs it is in .dev.vars, which git ignores)
   // Served on the shop's own domain. jongkalab.com must be a zone in the same
   // Cloudflare account; Cloudflare then creates the DNS record and certificate.
   "routes": [{ "pattern": "shop.jongkalab.com", "custom_domain": true }],

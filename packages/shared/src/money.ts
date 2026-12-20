@@ -28,3 +28,18 @@ export function landedCosts(
   if (costs.length) costs[costs.length - 1] += diff;
   return costs;
 }
+
+/** Baht amount, e.g. ฿ 29,899. */
+export function formatThb(thb: number): string {
+  return `฿ ${Math.round(thb).toLocaleString('en-US')}`;
+}
+
+/**
+ * Baht to pay for a kip total at the shop's rate (kip per baht), rounded up to a
+ * whole baht. Worked out in hundredths of a kip, so it matches the database exactly.
+ */
+export function thbFor(kip: number, rate: number): number {
+  const rateCents = Math.round(rate * 100);
+  if (!(rateCents > 0) || !(kip > 0)) return 0;
+  return Math.max(Math.ceil((Math.round(kip) * 100) / rateCents), 1);
+}

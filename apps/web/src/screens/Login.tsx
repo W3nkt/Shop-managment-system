@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { ArrowLeft, Boxes, KeyRound, LoaderCircle, Mail, MapPinned, Moon, ScanBarcode, Smartphone, Sun, Truck } from 'lucide-react';
+import { ArrowLeft, Boxes, KeyRound, LoaderCircle, Mail, MapPinned, Moon, ScanBarcode, ShieldCheck, Sparkles, Sun, Truck } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { useTheme } from '../lib/theme';
-import { PhoneArt } from '../components/PhoneArt';
+import { LoginShowcase } from '../components/LoginShowcase';
+import { LogoMark } from '../components/Logo';
 import { Turnstile } from '../components/Turnstile';
 
 // Email code sign-in. Only invited emails get into the shop. The code's length
@@ -47,39 +48,42 @@ export function Login() {
 
   return (
     <div className="login">
-      <aside className="login-brand">
-        <div className="brand">
-          <span className="brand-mark"><Smartphone size={19} /></span>
-          <span className="brand-name" style={{ color: '#e6edf3' }}>Touvang Shop</span>
+      <aside className="login-hero">
+        <div className="login-hero-bar">
+          <div className="brand">
+            <LogoMark size={38} />
+            <div>
+              <div className="brand-name">Touvang <span>Shop</span></div>
+              <div className="brand-sub">Phones · POS · Stock</div>
+            </div>
+          </div>
+          <span className="login-tag"><Sparkles size={14} aria-hidden /> iPhone &amp; Gadgets</span>
         </div>
-        <div className="login-art" aria-hidden="true">
-          <PhoneArt colour="Cosmic Orange" pro size={230} />
-          <PhoneArt colour="Deep Blue" pro size={190} />
-        </div>
-        <div>
-          <h2>ສາງ, ການຂາຍ ແລະ COD ທຸກສາຂາ</h2>
+        <LoginShowcase />
+        <div className="login-copy">
+          <h2>ສາງ, ການຂາຍ ແລະ COD <span>ທຸກສາຂາ</span></h2>
           <p>Stock, sales and COD for every branch. Every phone tracked by IMEI from the supplier to the customer.</p>
-        </div>
-        <div className="login-points">
-          <div><Boxes size={20} /> Stock by model and IMEI</div>
-          <div><ScanBarcode size={20} /> Scan barcodes and QR codes</div>
-          <div><Truck size={20} /> COD money from couriers</div>
-          <div><MapPinned size={20} /> Branches on the map</div>
+          <div className="login-points">
+            <div><Boxes size={18} /> Stock by model and IMEI</div>
+            <div><ScanBarcode size={18} /> Scan barcodes and QR codes</div>
+            <div><Truck size={18} /> COD money from couriers</div>
+            <div><MapPinned size={18} /> Branches on the map</div>
+          </div>
         </div>
       </aside>
 
       <main className="login-main">
         <div className="login-card">
           <div className="login-top">
-            <span className="brand-mark" style={{ width: 44, height: 44, borderRadius: 13 }}><Smartphone size={22} /></span>
+            <div>
+              <span className="login-eyebrow">ຍິນດີຕ້ອນຮັບ · Welcome</span>
+              <h1>{sent ? 'ໃສ່ລະຫັດ · Enter code' : 'ເຂົ້າສູ່ລະບົບ · Sign in'}</h1>
+            </div>
             <button type="button" className="tool-btn" onClick={toggle} aria-label="Light or dark">
               {resolved === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </button>
           </div>
-          <div>
-            <h1>Touvang Shop</h1>
-            <p className="muted" style={{ marginTop: 4 }}>ເຂົ້າສູ່ລະບົບ · Sign in</p>
-          </div>
+          {!sent && <p className="muted login-hint">ລະຫັດຈະຖືກສົ່ງໄປທີ່ອີເມວຂອງທ່ານ · We email you a sign-in code.</p>}
           {!sent ? (
             <form onSubmit={send} className="form">
               <div className="field">
@@ -114,6 +118,7 @@ export function Login() {
             </form>
           )}
           {error && <div className="alert tone-danger" role="alert">{error}</div>}
+          <p className="login-foot"><ShieldCheck size={15} aria-hidden /> ສະເພາະພະນັກງານທີ່ຖືກເຊີນ · Invited staff only</p>
         </div>
       </main>
     </div>

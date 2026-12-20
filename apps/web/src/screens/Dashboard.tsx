@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import {
-  Banknote, ChartColumn, ChartPie, CircleCheck, Clock, PackageCheck, PackageX, Percent, ReceiptText, Smartphone, Store, Table2, Tag,
-  TrendingUp, Truck, TriangleExclamationPoint, Undo2, Wallet, Headphones,
+  Banknote, CalendarRange, ChartColumn, ChartPie, CircleCheck, Clock, PackageCheck, PackageX, Percent, ReceiptText, Smartphone, Store, Table2, Tag,
+  TrendingUp, Truck, TriangleExclamationPoint, Undo2, Wallet,
 } from 'lucide-react';
-import { formatKip, placeLabel, seesMoney, type Dashboard, type Period, type SaleRow, type SaleState } from '@stock/shared';
+import { formatKip, formatThb, placeLabel, seesMoney, type Dashboard, type DayRange, type Period, type SaleRow, type SaleState } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { dateTime, shortDate, useApp, useLoad } from '../lib/app';
 import { CourierLogo } from '../components/CourierLogo';
+import { PhoneArt } from '../components/PhoneArt';
+import { GadgetIcon } from './Gadgets';
 import type { Tone } from '../lib/status';
 import { navigate } from '../lib/router';
 import { Alert, Badge, CardHead, Delta, EmptyState, PageHeader, Segmented, Skeleton, Stat } from '../components/ui';
@@ -15,21 +17,25 @@ import { BarList, Donut, Legend, Sparkline, TrendChart, type Slice } from '../co
 export function DashboardScreen() {
   const { t, me, branch } = useApp();
   const [period, setPeriod] = useState<Period>('month');
-  const { data: d, error, loading } = useLoad(() => api.dashboard(period, branch), [period, branch]);
+  const [range, setRange] = useState<DayRange>(() => ({ from: dayOf(new Date(), 'month'), to: dayOf(new Date()) }));
+  const picked = period === 'custom' ? range : null;
+  const { data: d, error, loading } = useLoad(() => api.dashboard(period, branch, picked), [period, branch, picked?.from, picked?.to]);
   const money = seesMoney(me.role);
 
   return (
     <>
       <PageHeader title={t('dashboard')} subtitle={t('dashboardSubtitle')}
         actions={
-          <Segmented label={t('dashboard')} value={period} onChange={setPeriod} className="block"
+          <Segmented label={t('dashboard')} value={period} onChange={setPeriod} className="block period-seg"
             options={[
               { id: 'today', label: t('today') },
               { id: '7d', label: t('d7') },
               { id: 'month', label: t('month') },
               { id: 'year', label: t('year') },
+              { id: 'custom', label: t('customPeriod'), icon: CalendarRange },
             ]} />
         } />
+      {period === 'custom' && <RangePicker value={range} onChange={setRange} />}
       {error && <Alert>{error}</Alert>}
       {!d ? (
         <>
@@ -47,7 +53,7 @@ export function DashboardScreen() {
             {money && <CodCard d={d} />}
             {d.by_branch && d.by_branch.length > 0 && <BranchesCard d={d} />}
           </div>
-          <SalesCard period={period} />
+          <SalesCard period={period} range={picked} />
         </div>
       )}
     </>
@@ -77,7 +83,8 @@ function Kpis({ d, money }: { d: Dashboard; money: boolean }) {
         foot={<Delta now={d.gross_profit ?? 0} before={d.prev_gross_profit} label={t('vsPrevious')} />}>
         {d.daily_profit.length > 2 && <Sparkline values={d.daily_profit.map((x) => x.profit)} />}
       </Stat>
-      <Stat icon={Percent} tone="violet" label={t('margin')} value={`${d.margin_pct ?? 0}%`} foot={t('grossProfit')} />
+      <Stat icon={Percent} tone="violet" label={t('margin')} value={`${d.margin_pct ?? 0}%`}
+        foot={d.fx_gain ? <span title={t('fxGainHint')}>{t('fxGain')} + {formatKip(d.fx_gain, true)}</span> : t('grossProfit')} />
       <Stat icon={PackageCheck} tone="success" label={t('stockOnHand')} value={d.stock_units}
         foot={d.stock_value != null ? <>{t('stockValue')} {formatKip(d.stock_value, true)}{d.gadget_stock_units ? ` · + ${d.gadget_stock_units} ${t('gadgetsShort')}` : ''}</> : undefined}
         onClick={() => navigate('stock')} />
@@ -243,9 +250,9 @@ type SalesFilter = 'all' | 'store' | 'online' | 'out';
 
 // Every sale of the period, newest first. Returned and failed sales stay in the
 // list, crossed out: they are not in revenue or profit.
-function SalesCard({ period }: { period: Period }) {
+function SalesCard({ period, range }: { period: Period; range: DayRange | null }) {
   const { t, me, branch, lang } = useApp();
-  const { data, error } = useLoad(() => api.sales(period, branch), [period, branch]);
+  const { data, error } = useLoad(() => api.sales(period, branch, range), [period, branch, range?.from, range?.to]);
   const [filter, setFilter] = useState<SalesFilter>('all');
   const sales = data?.sales ?? [];
   const out = (s: SaleRow) => s.state === 'returned' || s.state === 'failed';
@@ -275,14 +282,18 @@ function SalesCard({ period }: { period: Period }) {
             return (
               <li key={`${s.kind ?? 'phone'}-${s.order_item_id}`}>
                 <a className={out(s) ? 'sale-row is-out' : 'sale-row'} href={s.imei ? `#/scan/${s.imei}` : `#/w/${s.bill_code}`}>
-                  {s.courier ? <CourierLogo name={s.courier} size={36} />
-                    : <span className="sale-icon" aria-hidden="true">{s.kind === 'gadgets' ? <Headphones size={18} /> : <Store size={18} />}</span>}
+                  <SaleArt s={s} />
                   <span className="grow col" style={{ minWidth: 0 }}>
                     <b className="ellipsis">{s.product_name}{s.kind !== 'gadgets' && s.gadget_qty ? <span className="muted"> + {s.gadget_qty} {t('gadgetsShort')}</span> : null}</b>
                     <span className="small muted ellipsis">
                       {dateTime(s.created_at, lang)} · {online(s) ? t('online') : t('inStore')} · {pay(s)}{showBranch ? ` · ${s.branch_name}` : ''}
                     </span>
-                    {s.province && !out(s) && <span className="small muted ellipsis">{s.courier} → {placeLabel(s.province, s.district, lang)}</span>}
+                    {s.province && !out(s) && (
+                      <span className="small muted sale-courier">
+                        <CourierLogo name={s.courier} size={18} />
+                        <span className="ellipsis">{s.courier} → {placeLabel(s.province, s.district, lang)}</span>
+                      </span>
+                    )}
                     {out(s) && (
                       <span className="small t-warn ellipsis">
                         {t('notCounted')}{s.refunded_at ? ` · ${shortDate(s.refunded_at, lang)}` : ''}{s.return_reason ? ` · ${s.return_reason}` : ''}
@@ -291,6 +302,7 @@ function SalesCard({ period }: { period: Period }) {
                   </span>
                   <span className="col sale-amount">
                     <b className={out(s) ? 'tnum struck' : 'tnum'}>{formatKip(s.price + (s.kind !== 'gadgets' ? s.gadget_total ?? 0 : 0), true)}</b>
+                    {s.pay_currency === 'THB' && s.paid_thb != null && <span className="small accent tnum">{formatThb(s.paid_thb)}</span>}
                     <Badge tone={st.tone} icon={st.icon}>{t(st.label)}</Badge>
                   </span>
                 </a>
@@ -300,5 +312,60 @@ function SalesCard({ period }: { period: Period }) {
         </ul>
       )}
     </section>
+  );
+}
+
+/** What was sold, at a glance: the phone in its finish, or the gadget's kind. */
+function SaleArt({ s }: { s: SaleRow }) {
+  if (s.kind === 'gadgets') return <GadgetIcon category={s.category ?? 'other'} size={40} />;
+  return (
+    <span className="sale-art" aria-hidden="true">
+      <PhoneArt model={s.model ?? s.product_name} colour={s.colour ?? s.product_name} size={34} />
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------- custom period
+const MAX_DAYS = 731; // the server takes 2 years at most
+
+/** YYYY-MM-DD of a local date (or of the first day of its month). */
+function dayOf(d: Date, start?: 'month') {
+  const x = new Date(d.getFullYear(), d.getMonth(), start ? 1 : d.getDate());
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+}
+const addDays = (day: string, n: number) => {
+  const [y, m, dd] = day.split('-').map(Number);
+  return dayOf(new Date(y, m - 1, dd + n));
+};
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
+
+/** The first and last day; each keeps the other in order and within 2 years. */
+function RangePicker({ value, onChange }: { value: DayRange; onChange: (r: DayRange) => void }) {
+  const { t } = useApp();
+  const today = dayOf(new Date());
+  const setFrom = (from: string) => {
+    if (!from) return;
+    let to = value.to < from ? from : value.to;
+    if (daysBetween(from, to) > MAX_DAYS) to = addDays(from, MAX_DAYS);
+    onChange({ from, to: to > today ? today : to });
+  };
+  const setTo = (to: string) => {
+    if (!to) return;
+    let from = value.from > to ? to : value.from;
+    if (daysBetween(from, to) > MAX_DAYS) from = addDays(to, -MAX_DAYS);
+    onChange({ from, to });
+  };
+  return (
+    <div className="range-bar" role="group" aria-label={t('customPeriod')}>
+      <CalendarRange size={18} className="muted" aria-hidden />
+      <label className="range-field">
+        <span>{t('fromDay')}</span>
+        <input type="date" value={value.from} max={today} onChange={(e) => setFrom(e.target.value)} />
+      </label>
+      <label className="range-field">
+        <span>{t('toDay')}</span>
+        <input type="date" value={value.to} min={value.from} max={today} onChange={(e) => setTo(e.target.value)} />
+      </label>
+    </div>
   );
 }

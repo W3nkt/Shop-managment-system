@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import type { Me, TextKey } from '@stock/shared';
 import {
-  Boxes, Languages, LayoutDashboard, LoaderCircle, LogOut, Moon, ScanBarcode, Settings, Smartphone, Store, Sun, Truck,
+  Boxes, Languages, LayoutDashboard, LoaderCircle, LogOut, Moon, ScanBarcode, Settings, Store, Sun, Truck,
   type LucideIcon,
 } from 'lucide-react';
 import { api, supabase } from './lib/supabase';
@@ -18,6 +18,8 @@ import { StockScreen } from './screens/Stock';
 import { ScanScreen } from './screens/Scan';
 import { CodScreen } from './screens/Cod';
 import { SettingsScreen } from './screens/More';
+import { LogoMark } from './components/Logo';
+import { syncPush } from './lib/push';
 
 export function App() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
@@ -61,7 +63,7 @@ function Splash() {
   return (
     <div className="center-screen">
       <div className="col gap" style={{ alignItems: 'center' }}>
-        <span className="brand-mark" style={{ width: 48, height: 48, borderRadius: 14 }}><Smartphone size={24} /></span>
+        <LogoMark size={52} />
         <LoaderCircle className="spin muted" size={22} aria-label="Loading" />
       </div>
     </div>
@@ -77,7 +79,9 @@ const NAV: { id: Tab; icon: LucideIcon; label: TextKey }[] = [
 ];
 
 function Shell() {
-  const { t, me } = useApp();
+  const { t, me, lang } = useApp();
+  // A browser with notifications on stays tied to whoever is signed in, in their language.
+  useEffect(() => { syncPush(lang).catch(() => {}); }, [me.user_id, lang]);
   const route = useRoute();
   const role = me.role === 'super_admin' ? t('superAdmin') : me.role === 'branch_admin' ? t('branchAdmin') : t('staffRole');
   const screen =
@@ -120,7 +124,7 @@ function Shell() {
 
       <div className="col" style={{ minWidth: 0 }}>
         <header className="topbar">
-          <span className="brand-mark" aria-hidden="true"><Smartphone size={18} /></span>
+          <LogoMark size={34} />
           <BranchPicker />
           <span className="grow" />
           <ThemeToggle />
@@ -148,10 +152,10 @@ function Shell() {
 function Brand() {
   return (
     <div className="brand" style={{ padding: '0 6px' }}>
-      <span className="brand-mark" aria-hidden="true"><Smartphone size={19} /></span>
+      <LogoMark size={36} />
       <div>
-        <div className="brand-name">Touvang</div>
-        <div className="brand-sub">Shop management</div>
+        <div className="brand-name">Touvang <span className="accent">Shop</span></div>
+        <div className="brand-sub">Phones · POS · Stock</div>
       </div>
     </div>
   );

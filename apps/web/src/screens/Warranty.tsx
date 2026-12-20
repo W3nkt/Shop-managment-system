@@ -11,6 +11,7 @@ import { conditionKey, type Tone } from '../lib/status';
 import { Alert, Badge, CardHead, CopyButton, Field, Skeleton, toast } from '../components/ui';
 import { ScannerModal, imeiIn } from '../components/Scanner';
 import { BillGadgets, PrintBillButton } from './Gadgets';
+import { ParcelPhotos } from '../components/Photos';
 
 type Ok = Extract<WarrantyCheck, { result: 'ok' }>;
 
@@ -100,6 +101,7 @@ export function WarrantyPanel({ code, onOpenPhone }: { code: string; onOpenPhone
           </div>
         )}
         <BillGadgets lines={data.gadgets ?? []} canReturn={data.mine} onChanged={(m) => { toast(m); reload(); }} />
+        {data.mine && data.order_id && data.channel !== 'walk_in' && <BillParcelPhotos orderId={data.order_id} />}
         {phone && <SamePhone imei={phone} />}
         {data.mine && (
           <div className="sale-actions">
@@ -114,6 +116,19 @@ export function WarrantyPanel({ code, onOpenPhone }: { code: string; onOpenPhone
 }
 
 /** Compare the IMEI of the phone on the counter with the one on the bill. */
+/** An online bill of your branch: the parcel's photos (packed, delivered). */
+function BillParcelPhotos({ orderId }: { orderId: string }) {
+  const { t } = useApp();
+  const { data } = useLoad(() => api.bill(orderId), [orderId]);
+  if (!data?.delivery_id) return null;
+  return (
+    <div className="line-section">
+      <span className="line-section-title"><Camera size={15} aria-hidden /> {t('parcelPhotos')}</span>
+      <ParcelPhotos deliveryId={data.delivery_id} photos={data.delivery_photos ?? []} />
+    </div>
+  );
+}
+
 function SamePhone({ imei }: { imei: string }) {
   const { t } = useApp();
   const [value, setValue] = useState('');

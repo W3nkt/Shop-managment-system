@@ -3,7 +3,8 @@ import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
-  isValidImei, normalizeImei, DEVICE_STATUSES, GADGET_CATEGORIES, findDistrict, findProvince, formatKip, type DeviceStatus, type GadgetCategory,
+  isValidImei, normalizeImei, DEVICE_STATUSES, GADGET_CATEGORIES, findDistrict, findProvince, formatKip, parseBcelThb, type BcelThb,
+  type DeviceStatus, type GadgetCategory, PUSH_SERVICE, sendPush, type PushTarget, type VapidKeys,
 } from '@stock/shared';
 
 export interface Env {
@@ -11,8 +12,9 @@ export interface Env {
   SUPABASE_URL: string;
   SUPABASE_ANON_KEY: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
-  TELEGRAM_BOT_TOKEN?: string;
-  TELEGRAM_CHAT_ID?: string;
+  /** Web push: the VAPID public key (a var) and its private scalar (a secret). */
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
   API_RATE_LIMIT?: RateLimit;
 }
 
@@ -90,6 +92,15 @@ async function rpc<T>(db: SupabaseClient, fn: string, args: Record<string, unkno
 
 const bad = (msg: string) => ({ body: { error: msg }, status: 400 as const });
 
+// A period: today, 7d, month, year, or custom with ?from=YYYY-MM-DD&to=YYYY-MM-DD.
+const day = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+const periodArgs = (c: { req: { query: (k: string) => string | undefined } }) => ({
+  p_period: c.req.query('period') ?? 'month',
+  p_branch: c.req.query('branch') || null,
+  p_from: day(c.req.query('from')),
+  p_to: day(c.req.query('to')),
+});
+
 app.get('/me', async (c) => {
   const r = await rpc(c.var.db, 'my_profile');
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
@@ -97,8 +108,7 @@ app.get('/me', async (c) => {
 });
 
 app.get('/dashboard', async (c) => {
-  const period = c.req.query('period') ?? 'month';
-  const r = await rpc(c.var.db, 'dashboard', { p_period: period, p_branch: c.req.query('branch') || null });
+  const r = await rpc(c.var.db, 'dashboard', periodArgs(c));
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json(r.data);
 });
@@ -179,6 +189,16 @@ const kip = (v: unknown) => Math.max(0, Math.round(Number(v) || 0));
 const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Kip unless the bill is paid in baht; baht needs the shop's rate the seller showed the buyer.
+function payIn(b: { currency?: unknown; thb_rate?: unknown }): { currency: 'LAK' | 'THB'; thb_rate: number | null } | string {
+  const currency = b.currency === undefined || b.currency === null || b.currency === '' ? 'LAK' : String(b.currency).toUpperCase();
+  if (currency === 'LAK') return { currency, thb_rate: null };
+  if (currency !== 'THB') return 'the payment is in kip or baht';
+  const rate = Number(b.thb_rate);
+  if (!(rate > 0 && rate < 5000)) return 'the baht rate is missing: reload the page';
+  return { currency, thb_rate: Math.round(rate * 100) / 100 };
+}
+
 // Warranty in days, chosen at the sale (0 = none). Missing: the shop's default.
 const warrantyDays = (v: unknown) => (v === undefined || v === null || v === '' ? null : Number(v));
 const badWarranty = (d: number | null) => d !== null && !(Number.isInteger(d) && d >= 0 && d <= 3650);
@@ -204,8 +224,10 @@ function gadgetLines(v: unknown): { gadget_id: string; qty: number; price: numbe
 // In-store sale: the buyer takes the phone now, paying cash or by bank transfer.
 app.post('/sales', async (c) => {
   const b = await c.req.json<{ imei: string; price: number; payment: string; discount?: number; warranty_days?: number;
-    customer?: { name?: string; phone?: string }; gadgets?: unknown }>();
+    customer?: { name?: string; phone?: string }; gadgets?: unknown; currency?: string; thb_rate?: number }>();
   if (!isValidImei(b.imei)) return c.json(bad('IMEI is not valid').body, 400);
+  const pay = payIn(b);
+  if (typeof pay === 'string') return c.json(bad(pay).body, 400);
   const gadgets = gadgetLines(b.gadgets);
   if (typeof gadgets === 'string') return c.json(bad(gadgets).body, 400);
   if (b.payment !== 'cash' && b.payment !== 'transfer') return c.json(bad('in-store payment is cash or bank transfer').body, 400);
@@ -216,7 +238,7 @@ app.post('/sales', async (c) => {
   const r = await rpc(c.var.db, 'sell_in_store', {
     p: {
       imei: b.imei, price: kip(b.price), payment: b.payment, discount: kip(b.discount), warranty_days: days,
-      customer: phone ? { phone, name: text(b.customer?.name) || null } : null, gadgets,
+      customer: phone ? { phone, name: text(b.customer?.name) || null } : null, gadgets, ...pay,
     },
   });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
@@ -225,7 +247,7 @@ app.post('/sales', async (c) => {
 
 // Sales of a period with what became of each (returned ones included, marked).
 app.get('/sales', async (c) => {
-  const r = await rpc(c.var.db, 'sales_log', { p_period: c.req.query('period') ?? 'month', p_branch: c.req.query('branch') || null });
+  const r = await rpc(c.var.db, 'sales_log', periodArgs(c));
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json({ sales: r.data ?? [] });
 });
@@ -236,9 +258,12 @@ app.post('/deliveries', async (c) => {
   const b = await c.req.json<{
     imei: string; price: number; discount?: number; payment: string; warranty_days?: number; courier_id: string; courier_fee?: number;
     tracking_no?: string; courier_branch?: string; customer?: { name?: string; phone?: string; province?: string; district?: string };
-    gadgets?: unknown;
+    gadgets?: unknown; currency?: string; thb_rate?: number;
   }>();
   if (!isValidImei(b.imei)) return c.json(bad('IMEI is not valid').body, 400);
+  const pay = payIn(b);
+  if (typeof pay === 'string') return c.json(bad(pay).body, 400);
+  if (pay.currency === 'THB' && b.payment === 'cod') return c.json(bad('COD is paid in kip').body, 400);
   const gadgets = gadgetLines(b.gadgets);
   if (typeof gadgets === 'string') return c.json(bad(gadgets).body, 400);
   if (b.payment !== 'transfer' && b.payment !== 'cod') return c.json(bad('online payment is bank transfer or COD').body, 400);
@@ -256,7 +281,7 @@ app.post('/deliveries', async (c) => {
     p: {
       imei: b.imei, price: kip(b.price), discount: kip(b.discount), payment: b.payment, warranty_days: days, courier_id: b.courier_id,
       courier_fee: kip(b.courier_fee), tracking_no: text(b.tracking_no) || null, courier_branch: text(b.courier_branch),
-      customer: { name: text(b.customer?.name) || null, phone, province: province.lo, district: district.lo }, gadgets,
+      customer: { name: text(b.customer?.name) || null, phone, province: province.lo, district: district.lo }, gadgets, ...pay,
     },
   });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
@@ -267,6 +292,17 @@ app.post('/deliveries/:id/received', async (c) => {
   const r = await rpc(c.var.db, 'mark_received_by_buyer', { p_delivery_id: c.req.param('id') });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json({ ok: true });
+});
+
+// A photo of the parcel, already uploaded to storage: packed, or delivered.
+app.post('/deliveries/:id/photos', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json({ error: 'delivery not found' }, 404);
+  const b = await c.req.json<{ kind?: string; path?: string }>();
+  if (b.kind !== 'packed' && b.kind !== 'delivered') return c.json(bad('the photo is of the packed parcel or of the delivery').body, 400);
+  if (typeof b.path !== 'string') return c.json(bad('upload the photo first').body, 400);
+  const r = await rpc(c.var.db, 'add_delivery_photo', { p_delivery: c.req.param('id'), p_kind: b.kind, p_path: b.path });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ photos: r.data ?? [] });
 });
 
 app.post('/deliveries/:id/failed', async (c) => {
@@ -400,6 +436,17 @@ app.patch('/gadgets/:id', async (c) => {
   return c.json({ gadget: r.data });
 });
 
+// Admins: the gadget's photo, already uploaded to storage (null takes it off).
+// Returns the photo it replaced, for the app to delete.
+app.post('/gadgets/:id/photo', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json({ error: 'gadget not found' }, 404);
+  const { path } = await c.req.json<{ path?: string | null }>();
+  if (path !== null && typeof path !== 'string') return c.json(bad('upload the photo first').body, 400);
+  const r = await rpc<string | null>(c.var.db, 'set_gadget_photo', { p_gadget: c.req.param('id'), p_path: path });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ old: r.data ?? null });
+});
+
 app.get('/gadgets/:id/history', async (c) => {
   if (!UUID.test(c.req.param('id'))) return c.json({ error: 'gadget not found' }, 404);
   const r = await rpc(c.var.db, 'gadget_history', { p_gadget: c.req.param('id'), p_branch: c.req.query('branch') || null });
@@ -460,8 +507,11 @@ app.post('/gadgets/:id/transfer', async (c) => {
 
 // Gadgets alone at the counter, paid cash or by bank transfer. Returns the bill to print.
 app.post('/gadget-sales', async (c) => {
-  const b = await c.req.json<{ branch_id?: string; payment?: string; lines?: unknown; customer?: { name?: string; phone?: string } }>();
+  const b = await c.req.json<{ branch_id?: string; payment?: string; lines?: unknown; customer?: { name?: string; phone?: string };
+    currency?: string; thb_rate?: number }>();
   if (b.payment !== 'cash' && b.payment !== 'transfer') return c.json(bad('in-store payment is cash or bank transfer').body, 400);
+  const pay = payIn(b);
+  if (typeof pay === 'string') return c.json(bad(pay).body, 400);
   const lines = gadgetLines(b.lines);
   if (typeof lines === 'string') return c.json(bad(lines).body, 400);
   if (!lines.length) return c.json(bad('add at least one gadget').body, 400);
@@ -469,7 +519,40 @@ app.post('/gadget-sales', async (c) => {
   const r = await rpc<string>(c.var.db, 'sell_gadgets', {
     p: {
       branch_id: text(b.branch_id) || null, payment: b.payment, lines,
-      customer: phone ? { phone, name: text(b.customer?.name) || null } : null,
+      customer: phone ? { phone, name: text(b.customer?.name) || null } : null, ...pay,
+    },
+  });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  const bill = await rpc(c.var.db, 'order_bill', { p_order: r.data });
+  return c.json({ order_id: r.data, bill: bill.data ?? null });
+});
+
+// Gadgets alone sent by courier: paid first by bank transfer (kip or baht) or COD (kip).
+app.post('/gadget-deliveries', async (c) => {
+  const b = await c.req.json<{
+    branch_id?: string; payment?: string; lines?: unknown; courier_id?: string; courier_fee?: number; tracking_no?: string;
+    courier_branch?: string; customer?: { name?: string; phone?: string; province?: string; district?: string };
+    currency?: string; thb_rate?: number;
+  }>();
+  if (b.payment !== 'transfer' && b.payment !== 'cod') return c.json(bad('online payment is bank transfer or COD').body, 400);
+  const pay = payIn(b);
+  if (typeof pay === 'string') return c.json(bad(pay).body, 400);
+  if (pay.currency === 'THB' && b.payment === 'cod') return c.json(bad('COD is paid in kip').body, 400);
+  const lines = gadgetLines(b.lines);
+  if (typeof lines === 'string') return c.json(bad(lines).body, 400);
+  if (!lines.length) return c.json(bad('add at least one gadget').body, 400);
+  if (!UUID.test(String(b.courier_id))) return c.json(bad('pick a courier').body, 400);
+  const phone = text(b.customer?.phone);
+  if (phone.replace(/\D/g, '').length < 8) return c.json(bad("the courier needs the buyer's phone number").body, 400);
+  const province = findProvince(text(b.customer?.province));
+  const district = findDistrict(province, text(b.customer?.district));
+  if (!province || !district) return c.json(bad('pick the province and district').body, 400);
+  if (!text(b.courier_branch)) return c.json(bad('write the courier branch').body, 400);
+  const r = await rpc<string>(c.var.db, 'sell_gadgets_online', {
+    p: {
+      branch_id: text(b.branch_id) || null, payment: b.payment, lines, courier_id: b.courier_id, courier_fee: kip(b.courier_fee),
+      tracking_no: text(b.tracking_no) || null, courier_branch: text(b.courier_branch),
+      customer: { name: text(b.customer?.name) || null, phone, province: province.lo, district: district.lo }, ...pay,
     },
   });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
@@ -523,7 +606,7 @@ app.post('/branches', async (c) => {
 });
 
 // Branch details are for the super admin; the database refuses everyone else.
-const BRANCH_TEXT = ['name', 'address', 'phone', 'map_url', 'opening_hours', 'whatsapp', 'facebook', 'landlord', 'contract_file', 'telegram_chat_id'] as const;
+const BRANCH_TEXT = ['name', 'address', 'phone', 'map_url', 'opening_hours', 'whatsapp', 'facebook', 'landlord', 'contract_file'] as const;
 const BRANCH_DATES = ['contract_start', 'contract_end'] as const;
 const BRANCH_MONEY = ['rent_monthly', 'deposit'] as const;
 
@@ -586,39 +669,170 @@ app.get('/couriers', async (c) => {
   return c.json({ couriers: data });
 });
 
+// ---------------------------------------------------------------- baht rate
+app.get('/fx/thb', async (c) => {
+  const r = await rpc(c.var.db, 'thb_quote');
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ quote: r.data });
+});
+
+// Super admin: read BCEL now. The database keeps it only for the super admin.
+app.post('/fx/thb/refresh', async (c) => {
+  let thb: BcelThb;
+  try { thb = await fetchBcelThb(); } catch (e) {
+    console.error('BCEL', e);
+    return c.json({ error: 'could not read the rate from bcel.com.la; try again later or type it by hand' }, 502);
+  }
+  const r = await rpc<boolean>(c.var.db, 'fx_record_bcel', { p_date: thb.date, p_sell: thb.sell, p_buy_note: thb.buy_note, p_buy_eft: thb.buy_eft });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  const q = await rpc(c.var.db, 'thb_quote');
+  if (q.error) { const f = fail(q.error); return c.json(f.body, f.status); }
+  return c.json({ quote: q.data, changed: r.data });
+});
+
+app.post('/fx/thb/settings', async (c) => {
+  const b = await c.req.json<{ extra?: number; manual_rate?: number }>();
+  if (b.extra === undefined && b.manual_rate === undefined) return c.json(bad('nothing to change').body, 400);
+  if (b.extra !== undefined) {
+    const extra = Number(b.extra);
+    if (!(extra >= 0 && extra <= 200)) return c.json(bad('the extra is 0 to 200 kip for each baht').body, 400);
+    const r = await rpc(c.var.db, 'set_thb_extra', { p_extra: extra });
+    if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  }
+  if (b.manual_rate !== undefined) {
+    const rate = Number(b.manual_rate);
+    if (!(rate >= 100 && rate <= 5000)) return c.json(bad('the rate is kip for 1 baht, e.g. 678.91').body, 400);
+    const r = await rpc(c.var.db, 'fx_set_manual', { p_sell: rate });
+    if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  }
+  const q = await rpc(c.var.db, 'thb_quote');
+  if (q.error) { const f = fail(q.error); return c.json(f.body, f.status); }
+  return c.json({ quote: q.data });
+});
+
+// ---------------------------------------------------------------- web push
+const SUBJECT = SITE; // who sends: the push services may contact the shop's site
+const vapidOf = (env: Env): VapidKeys | null =>
+  env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY ? { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY, subject: SUBJECT } : null;
+const PUSH_KEY = /^[A-Za-z0-9_-]{87}$/;
+const PUSH_AUTH = /^[A-Za-z0-9_-]{22}$/;
+type Lang = 'lo' | 'en';
+
+app.get('/push/key', (c) => c.json({ key: vapidOf(c.env) ? c.env.VAPID_PUBLIC_KEY : null }));
+
+// This browser gets notifications for the signed-in person.
+app.post('/push/subscribe', async (c) => {
+  const b = await c.req.json<{ endpoint?: string; keys?: { p256dh?: string; auth?: string }; lang?: string }>();
+  const key = b.keys?.p256dh?.replace(/=+$/, '');
+  const secret = b.keys?.auth?.replace(/=+$/, '');
+  if (!b.endpoint || !PUSH_SERVICE.test(b.endpoint) || b.endpoint.length > 1024 || !key || !PUSH_KEY.test(key) || !secret || !PUSH_AUTH.test(secret)) {
+    return c.json(bad('this browser cannot get notifications').body, 400);
+  }
+  const r = await rpc(c.var.db, 'save_push_subscription', { p_endpoint: b.endpoint, p_p256dh: key, p_auth: secret, p_lang: b.lang === 'en' ? 'en' : 'lo' });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ ok: true });
+});
+
+app.post('/push/unsubscribe', async (c) => {
+  const b = await c.req.json<{ endpoint?: string }>();
+  if (!b.endpoint) return c.json(bad('which browser?').body, 400);
+  const r = await rpc(c.var.db, 'remove_push_subscription', { p_endpoint: b.endpoint });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ ok: true });
+});
+
+const TEST_MESSAGE: Record<Lang, { title: string; body: string }> = {
+  lo: { title: 'ການແຈ້ງເຕືອນໃຊ້ໄດ້ແລ້ວ', body: 'ພັດສະດຸ COD ທີ່ຊ້າຈະແຈ້ງຢູ່ບ່ອນນີ້.' },
+  en: { title: 'Notifications work', body: 'Late COD parcels will show here.' },
+};
+
+// A test on every browser of the signed-in person.
+app.post('/push/test', async (c) => {
+  const vapid = vapidOf(c.env);
+  if (!vapid) return c.json({ error: 'notifications are not set up on the server yet' }, 503);
+  const r = await rpc<(PushTarget & { lang: Lang })[]>(c.var.db, 'my_push_subscriptions');
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  const { ok, gone } = await pushAll(r.data ?? [], (t) => ({ ...TEST_MESSAGE[t.lang], url: '/#/settings', tag: 'test' }), vapid);
+  if (gone.length) await rpc(c.var.db, 'push_gone', { p_endpoints: gone });
+  return c.json({ sent: ok.length, failed: (r.data?.length ?? 0) - ok.length });
+});
+
+/** Send to each browser at once; says which got it and which are gone for good. */
+async function pushAll<T extends PushTarget>(targets: T[], message: (t: T) => unknown, vapid: VapidKeys, opts?: { topic?: string; urgency?: 'normal' | 'high' }) {
+  const ok: T[] = [];
+  const gone: string[] = [];
+  await Promise.all(targets.map(async (t) => {
+    try {
+      const status = await sendPush(t, message(t), vapid, opts);
+      if (status >= 200 && status < 300) ok.push(t);
+      else if (status === 404 || status === 410) gone.push(t.endpoint);
+      else console.error('push', new URL(t.endpoint).host, status);
+    } catch (e) {
+      console.error('push', e);
+    }
+  }));
+  return { ok, gone };
+}
+
 app.notFound((c) => c.json({ error: 'not found' }, 404));
 
-// Hourly job: late COD parcels → one Telegram message to the owner.
-async function alertLateCod(env: Env) {
-  if (!env.SUPABASE_SERVICE_ROLE_KEY || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return;
+const BCEL_URL = 'https://www.bcel.com.la/bcel/exchange-rate.html';
+
+async function fetchBcelThb(): Promise<BcelThb> {
+  const res = await fetch(BCEL_URL, { headers: { accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; TouvangShop/1.0)' } });
+  if (!res.ok) throw new Error(`BCEL answered ${res.status}`);
+  const thb = parseBcelThb(await res.text());
+  if (!thb) throw new Error('BCEL page changed: the THB rate was not found');
+  return thb;
+}
+
+// Hourly job: BCEL's THB rate → kept in the database when it changed.
+async function refreshThb(env: Env) {
+  if (!env.SUPABASE_SERVICE_ROLE_KEY) return;
+  const thb = await fetchBcelThb();
   const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
-  const { data, error } = await admin.rpc('late_cod_for_alert');
+  const { error } = await admin.rpc('fx_record_bcel', { p_date: thb.date, p_sell: thb.sell, p_buy_note: thb.buy_note, p_buy_eft: thb.buy_eft });
   if (error) throw new Error(error.message);
-  type Late = { delivery_id: string; branch_name: string; branch_chat_id: string | null; courier: string; chat_url: string | null; tracking_no: string | null; cod_amount: number };
-  const late = (data ?? []) as Late[];
-  if (!late.length) return;
-  const line = (p: Late) =>
-    `• ${p.branch_name} · ${p.courier}${p.tracking_no ? ` (${p.tracking_no})` : ''}: ${formatKip(p.cod_amount)}${p.chat_url ? `\n  ${p.chat_url}` : ''}`;
-  const head = 'COD not completed 1 day after the buyer received the phone. Please chat with the courier:';
-  const send = async (chatId: string, items: Late[]) => {
-    const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text: `${head}\n${items.map(line).join('\n')}`, disable_web_page_preview: true }),
-    });
-    if (!res.ok) throw new Error(`Telegram ${res.status}`);
-  };
-  // The super admin's chat gets every branch; a branch with its own chat also gets its own parcels.
-  await send(env.TELEGRAM_CHAT_ID, late);
-  const byChat = new Map<string, Late[]>();
-  for (const p of late) if (p.branch_chat_id) byChat.set(p.branch_chat_id, [...(byChat.get(p.branch_chat_id) ?? []), p]);
-  for (const [chatId, items] of byChat) await send(chatId, items);
-  await admin.rpc('mark_cod_notified', { p_ids: late.map((p) => p.delivery_id) });
+}
+
+// Hourly job: late COD parcels → a notification on each browser that turned
+// them on (the super admin's for every branch, the others' for their branch).
+type LateParcel = { id: string; branch_name: string; courier: string; tracking_no: string | null; cod_amount: number };
+type LateDevice = PushTarget & { lang: Lang; parcels: LateParcel[] };
+
+function lateMessage(d: LateDevice) {
+  const lo = d.lang === 'lo';
+  const n = d.parcels.length;
+  const title = n === 1
+    ? `${lo ? 'COD ຊ້າ' : 'Late COD'} · ${d.parcels[0].courier}`
+    : lo ? `COD ຊ້າ ${n} ພັດສະດຸ` : `${n} late COD parcels`;
+  const lines = d.parcels.slice(0, 5).map((p) =>
+    `${p.courier}${p.tracking_no ? ` (${p.tracking_no})` : ''} · ${formatKip(p.cod_amount)} · ${p.branch_name}`);
+  if (n > 5) lines.push(lo ? `ແລະ ອີກ ${n - 5} ພັດສະດຸ` : `and ${n - 5} more`);
+  const head = lo ? 'ຜູ້ຊື້ໄດ້ຮັບເຄື່ອງແລ້ວ ແຕ່ COD ຍັງບໍ່ສຳເລັດ. ກະລຸນາແຊັດຫາຂົນສົ່ງ.'
+                  : 'The buyer has the parcel but the COD is not settled. Please chat with the courier.';
+  return { title, body: [head, ...lines].join('\n'), url: '/#/cod', tag: 'late-cod' };
+}
+
+async function alertLateCod(env: Env) {
+  const vapid = vapidOf(env);
+  if (!env.SUPABASE_SERVICE_ROLE_KEY || !vapid) return;
+  const admin = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  const { data, error } = await admin.rpc('late_cod_push');
+  if (error) throw new Error(error.message);
+  const devices = (data ?? []) as LateDevice[];
+  if (!devices.length) return;
+  const { ok, gone } = await pushAll(devices, lateMessage, vapid, { topic: 'late-cod', urgency: 'high' });
+  if (gone.length) await admin.rpc('push_gone', { p_endpoints: gone });
+  // Marked as told only once a browser got it; otherwise it is tried again next hour.
+  const told = [...new Set(ok.flatMap((d) => d.parcels.map((p) => p.id)))];
+  if (told.length) await admin.rpc('mark_cod_notified', { p_ids: told });
 }
 
 export default {
   fetch: app.fetch,
   async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(alertLateCod(env));
+    ctx.waitUntil(refreshThb(env));
   },
 } satisfies ExportedHandler<Env>;

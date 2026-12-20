@@ -5,6 +5,8 @@ import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/app';
 import { useTheme } from '../lib/theme';
 import { Avatar, Badge, CardHead, PageHeader, Segmented, SubHeader } from '../components/ui';
+import { ThbRateCard } from '../components/Baht';
+import { PushCard } from '../components/Push';
 import { SuppliersScreen } from './Catalog';
 import { BranchScreen, BranchesScreen, PeopleCard } from './Branches';
 
@@ -62,6 +64,7 @@ export function SettingsScreen() {
             ))}
           </nav>
           )}
+          {me.role === 'super_admin' && <ThbRateCard />}
         </div>
         <div className="stack">
           <section className="card">
@@ -81,6 +84,7 @@ export function SettingsScreen() {
                 options={[{ id: 'lo', label: 'ລາວ' }, { id: 'en', label: 'English' }]} />
             </div>
           </section>
+          <PushCard />
           <button className="btn danger lg" onClick={() => supabase.auth.signOut()}><LogOut size={18} /> {t('signOut')}</button>
         </div>
       </div>

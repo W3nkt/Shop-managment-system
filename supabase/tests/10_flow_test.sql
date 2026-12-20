@@ -22,7 +22,9 @@ insert into products (id, model, storage_gb, colour, region_code, condition, flo
 
 create or replace function pg_temp.as_user(p_n int) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', '00000000-0000-0000-0000-00000000000' || p_n,
-         'email', (select email from auth.users where id = ('00000000-0000-0000-0000-00000000000' || p_n)::uuid))::text, false) $$;
+         'email', (select email from auth.users where id = ('00000000-0000-0000-0000-00000000000' || p_n)::uuid),
+         'aal', 'aal2', 'amr', json_build_array(json_build_object('method', 'otp')))::text, false) $$;
+  -- signed in with the email code, and the authenticator app (the super admin needs it)
 create or replace function pg_temp.check(cond boolean, msg text) returns void language plpgsql as $$
 begin if not coalesce(cond, false) then raise exception 'FAILED: %', msg; end if; raise notice 'ok: %', msg; end $$;
 
@@ -66,7 +68,7 @@ reset role; select pg_temp.as_user(4); set role authenticated;
 select pg_temp.check((select count(*) from devices) = 0, 'Branch B staff see no Branch A phones');
 select pg_temp.check(jsonb_array_length(list_devices()) = 0, 'Branch B phone list is empty');
 do $$ begin
-  perform sell_walk_in('490154203237518', 27000000, 'cash');
+  perform sell_in_store('{"imei": "490154203237518", "price": 27000000, "payment": "cash"}');
   raise exception 'should not get here';
 exception when sqlstate 'P0002' then raise notice 'ok: Branch B cannot sell a Branch A phone';
 end $$;
@@ -79,11 +81,11 @@ end $$;
 -- ---- staff A sells one walk-in, refused below the floor price
 reset role; select pg_temp.as_user(3); set role authenticated;
 do $$ begin
-  perform sell_walk_in('490154203237518', 20000000, 'cash');
+  perform sell_in_store('{"imei": "490154203237518", "price": 20000000, "payment": "cash"}');
   raise exception 'should not get here';
 exception when sqlstate '22023' then raise notice 'ok: staff cannot sell below the floor price';
 end $$;
-select sell_walk_in('490154203237518', 27000000, 'cash');
+select sell_in_store('{"imei": "490154203237518", "price": 27000000, "payment": "cash"}');
 select pg_temp.check((select status from devices where imei = '490154203237518') = 'sold', 'walk-in sale marks the phone sold');
 select pg_temp.check((dashboard('today') ->> 'gross_profit') is null, 'staff do not see profit');
 do $$ begin
@@ -93,9 +95,10 @@ exception when insufficient_privilege then raise notice 'ok: staff cannot read c
 end $$;
 
 -- ---- courier order with COD, received by buyer, late, then settled
-select send_by_courier('356938035643809', 27500000, (select id from couriers where name = 'HAL Express'),
-                       27500000, 30000, 'HAL123', 'facebook', 0,
-                       '{"name": "Buyer One", "phone": "02055551234", "province": "Vientiane"}') as delivery_id \gset
+select sell_online(jsonb_build_object('imei', '356938035643809', 'price', 27500000, 'payment', 'cod',
+         'courier_id', (select id from couriers where name = 'HAL Express'), 'courier_fee', 30000, 'tracking_no', 'HAL123',
+         'courier_branch', 'HAL Sikhottabong', 'customer', jsonb_build_object('name', 'Buyer One', 'phone', '02055551234',
+         'province', 'ນະຄອນຫຼວງວຽງຈັນ', 'district', 'ສີໂຄດຕະບອງ'))) as delivery_id \gset
 select pg_temp.check((select count(*) from customers) = 1, 'Branch A staff see their own customer');
 do $$ begin
   perform receive_purchase('{"supplier_id": "10000000-0000-0000-0000-000000000001", "currency": "LAK",
@@ -107,13 +110,20 @@ reset role; select pg_temp.as_user(4); set role authenticated;
 select pg_temp.check((select count(*) from customers) = 0, 'Branch B staff cannot see Branch A customers');
 reset role; select pg_temp.as_user(3); set role authenticated;
 select pg_temp.check((select status from devices where imei = '356938035643809') = 'out_for_delivery', 'courier order puts the phone out for delivery');
+do $$ begin
+  perform mark_received_by_buyer((select id from deliveries order by sent_at desc limit 1));
+  raise exception 'should not get here';
+exception when sqlstate '22023' then raise notice 'ok: no "received" without the packed photo';
+end $$;
+insert into storage.objects (bucket_id, name) values ('parcel-photos', :'delivery_id' || '/packed-box1.jpg');
+select add_delivery_photo(:'delivery_id', 'packed', :'delivery_id' || '/packed-box1.jpg');
 select mark_received_by_buyer(:'delivery_id');
 select pg_temp.check((select status from deliveries where id = :'delivery_id') = 'received_by_buyer', 'received by buyer waits for COD');
 select pg_temp.check((dashboard('today') -> 'counts' ->> 'waiting_cod')::int = 1, 'dashboard counts 1 waiting COD');
 reset role;
 update deliveries set received_by_buyer_at = now() - interval '25 hours' where id = :'delivery_id';
 set role service_role;
-select pg_temp.check((late_cod_for_alert() -> 0 ->> 'branch_name') = 'Branch A', 'late COD alert names the branch');
+select pg_temp.check(jsonb_array_length(late_cod_push()) = 0, 'late, but no browser has notifications on yet');
 reset role; set role authenticated;
 select pg_temp.check((cod_open() -> 0 ->> 'late')::boolean, 'COD list marks it late');
 select pg_temp.check((record_cod_settlement((select id from couriers where name = 'HAL Express'), 27470000,

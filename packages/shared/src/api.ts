@@ -1,8 +1,8 @@
 // A small typed client for /api/v1. The web app uses it today; the mobile app
 // will import the same file, so both speak to the backend the same way.
 import type {
-  Availability, Bill, Branch, BranchDetail, Person, Role, CodParcel, Courier, Dashboard, Device, DeviceSale, Gadget, GadgetMove,
-  GadgetReceipt, GadgetSale, Me, NewGadget, NewProduct, NewPurchase, OnlineSale, OpenClaim, Period, Product, SaleRow, StoreSale,
+  Availability, Bill, Branch, DayRange, BranchDetail, Person, Role, CodParcel, Courier, Dashboard, Device, DeviceSale, Gadget, GadgetMove,
+  GadgetReceipt, GadgetSale, GadgetOnlineSale, ParcelPhoto, ParcelPhotoKind, ThbQuote, Me, NewGadget, NewProduct, NewPurchase, OnlineSale, OpenClaim, Period, Product, SaleRow, StoreSale,
   Supplier, WarrantyCheck,
 } from './types';
 import type { DeviceStatus } from './statuses';
@@ -40,7 +40,9 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
   return {
     me: () => call<Me>('/me'),
     /** branch: null/undefined = all branches (super admin) or your own branch. */
-    dashboard: (period: Period, branch?: string | null) => call<Dashboard>(`/dashboard${qs({ period, branch })}`),
+    /** range: the days picked, for period 'custom'. */
+    dashboard: (period: Period, branch?: string | null, range?: DayRange | null) =>
+      call<Dashboard>(`/dashboard${qs({ period, branch, from: range?.from, to: range?.to })}`),
     devices: (q: { status?: DeviceStatus; search?: string; branch?: string | null } = {}) =>
       call<{ devices: Device[] }>(`/devices${qs({ status: q.status, search: q.search, branch: q.branch })}`),
     device: (imei: string) =>
@@ -57,7 +59,13 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     sellOnline: (data: OnlineSale) => post<{ delivery_id: string }>('/deliveries', data),
     /** A buyer brought a sold phone back: its sale leaves revenue, the records stay. */
     returnSale: (imei: string, reason: string) => post<{ return_id: string | null }>(`/devices/${imei}/return`, { reason }),
-    sales: (period: Period, branch?: string | null) => call<{ sales: SaleRow[] }>(`/sales${qs({ period, branch })}`),
+    sales: (period: Period, branch?: string | null, range?: DayRange | null) =>
+      call<{ sales: SaleRow[] }>(`/sales${qs({ period, branch, from: range?.from, to: range?.to })}`),
+    /** Web push: the server's public key, and this browser's address for the signed-in person. */
+    pushKey: () => call<{ key: string | null }>('/push/key'),
+    pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string }; lang: string }) => post<{ ok: true }>('/push/subscribe', sub),
+    pushUnsubscribe: (endpoint: string) => post<{ ok: true }>('/push/unsubscribe', { endpoint }),
+    pushTest: () => post<{ sent: number; failed: number }>('/push/test', {}),
     /** Check a bill: its QR code (number-signature or the whole link), or a bill number of your branch. */
     warranty: (code: string) => call<WarrantyCheck>(`/warranty/${encodeURIComponent(code)}`),
     warrantyClaim: (code: string, issue: string) => post<{ claim_id: string }>(`/warranty/${encodeURIComponent(code)}/claims`, { issue }),
@@ -98,11 +106,24 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       post<{ ok: true }>(`/gadgets/${id}/transfer`, data),
     /** Gadgets alone at the counter: returns the bill to print. */
     sellGadgets: (data: GadgetSale) => post<{ order_id: string; bill: Bill }>('/gadget-sales', data),
+    /** Gadgets alone, sent by courier. */
+    sellGadgetsOnline: (data: GadgetOnlineSale) => post<{ order_id: string; bill: Bill }>('/gadget-deliveries', data),
+    /** Admins: put an uploaded photo on a gadget (null takes it off); returns the one it replaced. */
+    setGadgetPhoto: (id: string, path: string | null) => post<{ old: string | null }>(`/gadgets/${id}/photo`, { path }),
+    /** Keep an uploaded photo on a parcel: packed, or delivered. */
+    addParcelPhoto: (deliveryId: string, kind: ParcelPhotoKind, path: string) =>
+      post<{ photos: ParcelPhoto[] }>(`/deliveries/${deliveryId}/photos`, { kind, path }),
     /** A bill of your branch, to show or print again. */
     bill: (orderId: string) => call<Bill>(`/bills/${orderId}`),
     /** A buyer brought a gadget back. restock: unopened, back on sale. */
     returnGadget: (lineId: string, reason: string, restock: boolean) =>
       post<{ ok: true }>(`/gadget-lines/${lineId}/return`, { reason, restock }),
+    /** Today's baht rate for selling. */
+    thbQuote: () => call<{ quote: ThbQuote }>('/fx/thb'),
+    /** Super admin: read BCEL now instead of waiting for the hourly check. */
+    refreshThb: () => post<{ quote: ThbQuote; changed: boolean }>('/fx/thb/refresh', {}),
+    /** Super admin: the extra (kip per baht) and, when BCEL cannot be read, its rate typed by hand. */
+    saveThb: (data: { extra?: number; manual_rate?: number }) => post<{ quote: ThbQuote }>('/fx/thb/settings', data),
     recordSettlement: (data: { courier_id: string; amount: number; delivery_ids: string[]; reference?: string }) =>
       post<{ settlement_id: string; expected: number; difference: number }>('/cod/settlements', data),
   };

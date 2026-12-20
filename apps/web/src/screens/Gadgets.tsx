@@ -1,13 +1,13 @@
 import { useId, useState } from 'react';
 import {
-  ArrowRightLeft, Banknote, BatteryCharging, Bell, Cable, ClipboardList, Factory, Hash, Headphones, Info, Landmark, LoaderCircle,
-  Minus, PackagePlus, PackageSearch, Pencil, Phone, PlugZap, Plus, Printer, Puzzle, Receipt, RectangleVertical, ScanBarcode,
-  ScrollText, Search, ShieldHalf, ShieldOff, ShoppingCart, Smartphone, Store, Tag, Trash, TriangleExclamationPoint, Truck, Undo2,
-  UserRound, X, type LucideIcon,
+  ArrowRightLeft, Banknote, BatteryCharging, Bell, Cable, Camera, ClipboardList, Factory, Hash, Headphones, Info, LoaderCircle,
+  Minus, PackagePlus, PackageSearch, Pencil, PlugZap, Plus, Printer, Puzzle, Receipt, RectangleVertical, ScanBarcode,
+  ScrollText, Search, Send, ShieldHalf, ShieldOff, ShoppingCart, Smartphone, Sticker, Store, Tag, Trash, TriangleExclamationPoint, Truck, Undo2,
+  X, type LucideIcon,
 } from 'lucide-react';
 import {
-  formatKip, GADGET_CATEGORIES, seesMoney,
-  type Bill, type BillGadget, type Currency, type Gadget, type GadgetCategory, type GadgetMoveKind, type NewGadget, type TextKey,
+  formatKip, formatThb, GADGET_CATEGORIES, placeLabel, seesMoney,
+  type Bill, type PaymentType, type BillGadget, type Currency, type Gadget, type GadgetCategory, type GadgetMoveKind, type NewGadget, type TextKey,
 } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { dateTime, useApp, useLoad } from '../lib/app';
@@ -20,7 +20,13 @@ import {
 } from '../components/ui';
 import { Select, type SelectOption } from '../components/Select';
 import { ScannerModal } from '../components/Scanner';
-import { PrintModal } from './Print';
+import { PrintModal, type PrintDoc } from './Print';
+import { PayCurrency, payFields, thbDue, useThbQuote } from '../components/Baht';
+import { GadgetPhotoButton, ParcelPhotos, Photo } from '../components/Photos';
+import {
+  AddressFields, BLANK_SHIP, BuyerFields, buyerIn, CourierPicker, ModeCards, payFor, payOptions, rememberCourier, shipErrors, shipPayload,
+  useCouriers, type SellMode, type ShipErrorKey, type ShipTo,
+} from '../components/Shipping';
 
 // Gadgets: screen protectors, cases, chargers, cables, earphones, power banks…
 // counted by quantity per branch, apart from the phones. Sold on their own bill
@@ -53,10 +59,22 @@ export function GadgetIcon({ category, size = 40 }: { category: GadgetCategory; 
 /** Phones or gadgets, at the top of the Stock tab. */
 export function StockKinds({ value }: { value: 'phones' | 'gadgets' }) {
   const { t } = useApp();
+  // Each kind keeps its own colour (phones blue, gadgets violet), so the open one reads at a glance.
+  const kinds = [
+    { id: 'phones', label: t('phonesTab'), icon: Smartphone },
+    { id: 'gadgets', label: t('gadgetsTab'), icon: Headphones },
+  ] as const;
   return (
-    <Segmented label={t('stock')} value={value} className="stock-kinds"
-      onChange={(v) => navigate('stock', v === 'gadgets' ? 'gadgets' : null)}
-      options={[{ id: 'phones', label: t('phonesTab'), icon: Smartphone }, { id: 'gadgets', label: t('gadgetsTab'), icon: Headphones }]} />
+    <div className="stock-kinds" role="tablist" aria-label={t('stock')}>
+      {kinds.map((k) => (
+        <button key={k.id} type="button" role="tab" aria-selected={value === k.id}
+          className={`kind-tab kind-${k.id}${value === k.id ? ' on' : ''}`}
+          onClick={() => navigate('stock', k.id === 'gadgets' ? 'gadgets' : null)}>
+          <span className="kind-icon"><k.icon size={18} aria-hidden /></span>
+          <span>{k.label}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -222,6 +240,19 @@ function GadgetModal({ g, onClose, onChanged, onEdit }: {
       subtitle={g ? [t(CATEGORY[g.category].label), g.barcode].filter(Boolean).join(' · ') : undefined}>
       {g && (
         <>
+          {(g.photo_path || admin) && (
+            <div className="g-photo-box">
+              {g.photo_path
+                ? <Photo bucket="gadget-photos" path={g.photo_path} alt={g.full_name} className="g-photo" />
+                : <div className="g-photo is-empty"><GadgetIcon category={g.category} size={56} /><span className="small muted">{t('gNoPhoto')}</span></div>}
+              {admin && (
+                <div className="row gap-s g-photo-foot">
+                  <span className="small muted grow">{t('gPhotoHint')}</span>
+                  <GadgetPhotoButton gadgetId={g.id} hasPhoto={!!g.photo_path} onChanged={changed} small />
+                </div>
+              )}
+            </div>
+          )}
           <div className="row gap" style={{ alignItems: 'center' }}>
             <GadgetIcon category={g.category} size={64} />
             <div className="kv grow">
@@ -591,6 +622,12 @@ export function ReceiveGadgets() {
                       onCreate={(text) => setCreating({ line: i, init: { name: text } })}
                       placeholder={t('pickGadget')} searchPlaceholder={t('gSearch')} label={t('pickGadget')} aria-label={t('pickGadget')} />
                   </div>
+                  {g && (
+                    <span className="row gap-xs g-line-photo">
+                      {g.photo_path && <Photo bucket="gadget-photos" path={g.photo_path} alt={g.full_name} className="g-thumb" />}
+                      <GadgetPhotoButton gadgetId={g.id} hasPhoto={!!g.photo_path} onChanged={list.reload} small />
+                    </span>
+                  )}
                   {lines.length > 1 && (
                     <button type="button" className="icon-btn" onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} aria-label={t('remove')}><Trash size={18} /></button>
                   )}
@@ -789,40 +826,66 @@ function GadgetPicker({ open, gadgets, loading, lines, onAdd, onClose }: {
   );
 }
 
-// ---------------------------------------------------------------- sell gadgets alone, at the counter
+// ---------------------------------------------------------------- sell gadgets alone: in the shop or online
+/**
+ * Gadgets on their own bill, like a phone: in the shop (cash or transfer) or
+ * online by courier (transfer first, or COD). Kip or baht, except COD (kip).
+ * Right after an online sale the label prints and the parcel's photos can be taken.
+ */
 export function SellGadgets() {
-  const { t, me, branch } = useApp();
+  const { t, me, branch, lang } = useApp();
   const admin = seesMoney(me.role);
   const [at, setAt] = useState(branch ?? me.branch_id ?? '');
   const [lines, setLines] = useState<CartLine[]>([]);
-  const [payment, setPayment] = useState<'cash' | 'transfer'>('cash');
-  const [phone, setPhone] = useState('');
-  const [name, setName] = useState('');
+  const [mode, setMode] = useState<SellMode>('store');
+  const [payment, setPayment] = useState<PaymentType>('cash');
+  const [currency, setCurrency] = useState<Currency>('LAK');
+  const [ship, setShip] = useState<ShipTo>(BLANK_SHIP);
+  const [tried, setTried] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [bill, setBill] = useState<Bill | null>(null);
+  const [last, setLast] = useState<Bill | null>(null);
+  const [printing, setPrinting] = useState<PrintDoc | null>(null);
   const [round, setRound] = useState(0);
+  const thb = useThbQuote();
+  const online = mode === 'online';
   const total = cartTotal(lines);
+  const cur: Currency = payment === 'cod' ? 'LAK' : currency;
+  const due = thbDue(cur, thb.quote, total);
+  const { couriers, loaded, courier } = useCouriers(ship, setShip);
+  const errors = shipErrors(ship, online, courier, t);
+  const show = (k: ShipErrorKey) => (tried ? errors[k] : null);
 
   const submit = async () => {
     setErr(null);
+    setTried(true);
     if (!at) return setErr(t('pickBranch'));
     if (!lines.length) return setErr(t('cartEmpty'));
+    if (Object.values(errors).some(Boolean)) return setErr(t('fixFields'));
     const problem = cartProblem(lines, admin, t);
     if (problem) return setErr(problem);
+    const pay = payFields(cur, thb.quote);
+    if (!pay) return setErr(t('thbNoRate'));
     setBusy(true);
     try {
-      const r = await api.sellGadgets({
-        branch_id: at, payment, lines: cartLinesIn(lines),
-        customer: phone.trim() ? { phone: phone.trim(), name: name.trim() || undefined } : undefined,
-      });
-      toast(`${t('soldDone')} ✓`);
+      const r = online
+        ? await api.sellGadgetsOnline({
+          branch_id: at, payment: payment === 'cod' ? 'cod' : 'transfer', lines: cartLinesIn(lines), ...shipPayload(ship), ...pay,
+        })
+        : await api.sellGadgets({
+          branch_id: at, payment: payment === 'transfer' ? 'transfer' : 'cash', lines: cartLinesIn(lines), customer: buyerIn(ship), ...pay,
+        });
+      if (online) rememberCourier(courier!.id);
+      toast(online ? `${t('sendWith')} ${courier!.name} ✓` : `${t('soldDone')} ✓`);
       setLines([]);
-      setPhone('');
-      setName('');
+      setShip({ ...BLANK_SHIP, courierId: ship.courierId });
+      setTried(false);
       setRound((n) => n + 1);
-      if (r.bill) setBill(r.bill);
-    } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+      if (r.bill) { setLast(r.bill); setPrinting(r.bill.delivery_id ? 'label' : 'receipt'); }
+    } catch (x) {
+      setErr((x as Error).message);
+      if (cur === 'THB') thb.reload(); // the rate may have moved: show the new amount
+    } finally { setBusy(false); }
   };
 
   return (
@@ -830,6 +893,24 @@ export function SellGadgets() {
       <SubHeader title={t('sellGadgets')} subtitle={t('sellGadgetsHint')} onBack={() => navigate('stock', 'gadgets')} />
       <form className="grid-main" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <div className="stack">
+          {last && (
+            <section className="card last-sale">
+              <CardHead icon={last.delivery_id ? Truck : Receipt} tone="success"
+                title={`${t('billNo')} ${padBill(last.bill_no)} · ${formatKip(last.total, true)}`}
+                subtitle={`${last.courier ? `${t('sendWith')} ${last.courier}` : t('soldDone')} · ${dateTime(last.created_at, lang)}`}
+                actions={<button type="button" className="icon-btn" onClick={() => setLast(null)} aria-label={t('close')}><X size={18} /></button>} />
+              {last.delivery_id && (
+                <>
+                  <p className="field-hint row gap-xs"><Camera size={13} aria-hidden /> {t('parcelPhotosHint')}</p>
+                  <ParcelPhotos deliveryId={last.delivery_id} photos={last.delivery_photos ?? []} />
+                </>
+              )}
+              <div className="row gap-s wrap">
+                <button type="button" className="btn sm" onClick={() => setPrinting('receipt')}><Receipt size={16} /> {t('printReceipt')}</button>
+                {last.delivery_id && <button type="button" className="btn sm" onClick={() => setPrinting('label')}><Sticker size={16} /> {t('printLabel')}</button>}
+              </div>
+            </section>
+          )}
           <section className="card">
             <CardHead icon={ShoppingCart} title={t('cart')} subtitle={lines.length ? `${cartUnits(lines)} ${t('pcs')}` : undefined} />
             {me.role === 'super_admin' && !branch && (
@@ -841,31 +922,50 @@ export function SellGadgets() {
             {!lines.length && <p className="muted small">{at ? t('cartEmpty') : t('pickBranch')}</p>}
             <GadgetCart key={`${at}-${round}`} branchId={at || null} lines={lines} onChange={setLines} />
           </section>
+          <section className="card">
+            <ModeCards mode={mode} onPick={(m) => { setMode(m); setPayment(payFor(m, payment)); }} />
+            <div className="field">
+              <span className="field-label">{t('payment')}</span>
+              <Segmented label={t('payment')} value={payment} onChange={setPayment} className="block pay-seg" options={payOptions(online, t)} />
+              {online && (
+                <p className="field-hint row gap-xs"><Info size={13} aria-hidden /> {payment === 'cod' ? `${t('codCollects')} · ${t('codKipOnly')}` : t('paidFirst')}</p>
+              )}
+            </div>
+            {payment !== 'cod' && <PayCurrency value={currency} onChange={setCurrency} quote={thb.quote} totalKip={total} />}
+            {online && <CourierPicker couriers={couriers} loaded={loaded} value={ship.courierId} onChange={(id) => setShip({ ...ship, courierId: id })} error={show('courier')} />}
+            <BuyerFields ship={ship} onChange={setShip} online={online} show={show} />
+            {online && <AddressFields ship={ship} onChange={setShip} show={show} />}
+          </section>
         </div>
         <aside className="card summary">
           <CardHead icon={Receipt} title={t('summary')} />
-          <div className="field">
-            <span className="field-label">{t('payment')}</span>
-            <Segmented label={t('payment')} value={payment} onChange={setPayment} className="block"
-              options={[{ id: 'cash', label: t('cash'), icon: Banknote }, { id: 'transfer', label: t('bankTransfer'), icon: Landmark }]} />
-          </div>
-          <Field label={t('buyerPhone')} icon={Phone} optional={t('optional')}>
-            <input type="tel" inputMode="tel" autoComplete="off" value={phone} onChange={(e) => setPhone(e.target.value.replace(/[^\d\s+()-]/g, ''))} />
-          </Field>
-          {phone.trim() && (
-            <Field label={t('buyerName')} icon={UserRound} optional={t('optional')}>
-              <input autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
-            </Field>
+          {lines.length > 0 && (
+            <ul className="summary-lines">
+              {lines.map((l) => (
+                <li key={l.gadget.id}><span className="grow ellipsis">{l.gadget.full_name}</span><b className="tnum">× {l.qty}</b></li>
+              ))}
+            </ul>
           )}
+          <div>
+            {online && courier && <div className="summary-row"><span className="muted">{t('courier')}</span><b>{courier.name}</b></div>}
+            {online && ship.province && ship.district && (
+              <div className="summary-row"><span className="muted">{t('deliverTo')}</span><b className="ellipsis">{placeLabel(ship.province, ship.district, lang)}</b></div>
+            )}
+            {online && payment === 'cod' && total > 0 && <div className="summary-row"><span className="muted">{t('payCod')}</span><b>{formatKip(total)}</b></div>}
+            <div className="summary-row summary-total"><span>{t('total')}</span><b className="accent">{formatKip(total)}</b></div>
+            {due != null && <div className="summary-row summary-thb"><span>{t('buyerPaysThb')}</span><b>{formatThb(due)}</b></div>}
+          </div>
           <p className="field-hint row gap-xs"><ShieldOff size={13} aria-hidden /> {t('gNoWarranty')}</p>
-          <div className="summary-row summary-total"><span>{t('total')}</span><b className="accent">{formatKip(total)}</b></div>
           {err && <Alert>{err}</Alert>}
           <button className="btn primary lg block" disabled={busy || !lines.length}>
-            {busy ? <LoaderCircle className="spin" size={18} /> : <ShoppingCart size={18} />} {t('sell')}{total ? ` · ${formatKip(total)}` : ''}
+            {busy ? <LoaderCircle className="spin" size={18} /> : online ? <Send size={18} /> : <ShoppingCart size={18} />}
+            <span className="ellipsis">
+              {online ? `${t('sendWith')} ${courier?.name ?? t('courier')}` : t('sell')}{total ? ` · ${due != null ? formatThb(due) : formatKip(total)}` : ''}
+            </span>
           </button>
         </aside>
       </form>
-      {bill && <PrintModal open onClose={() => setBill(null)} sale={bill} start="receipt" />}
+      {last && printing && <PrintModal open onClose={() => setPrinting(null)} sale={last} start={printing} />}
     </>
   );
 }

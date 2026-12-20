@@ -21,7 +21,9 @@ export interface Me {
 
 /** Admins see cost, profit and stock value; staff do not. */
 export const seesMoney = (role: Role) => role === 'super_admin' || role === 'branch_admin';
-export type Period = 'today' | '7d' | 'month' | 'year';
+export type Period = 'today' | '7d' | 'month' | 'year' | 'custom';
+/** The days of a custom period, first and last (YYYY-MM-DD, both counted). */
+export interface DayRange { from: string; to: string }
 /** In-store is 'walk_in', online goes by courier; the rest are older orders. */
 export type Channel = 'walk_in' | 'online' | 'facebook' | 'tiktok' | 'other';
 export type PaymentType = 'cash' | 'transfer' | 'cod';
@@ -57,6 +59,8 @@ export interface BranchRow {
 
 export interface Dashboard {
   period: Period;
+  from: string; // the first day counted (YYYY-MM-DD)
+  to: string; // the last day counted
   branch_id: string | null; // null = all branches
   revenue: number | null; // null for staff
   gross_profit: number | null;
@@ -72,6 +76,7 @@ export interface Dashboard {
   /** Gadgets the buyers have in the period (units). Not in units_sold, which counts phones. */
   gadgets_sold: number;
   gadget_revenue: number | null; // in revenue too; null for staff
+  fx_gain: number | null; // the shop's extra on baht payments, in revenue and profit too; null for staff
   gadget_stock_units: number;
   gadget_stock_value: number | null; // null for staff
   gadget_low: number; // gadgets below their minimum stock
@@ -94,8 +99,11 @@ export interface CodParcel {
   branch_id: string;
   branch_name: string;
   tracking_no: string | null;
-  imei: string;
-  product_name: string;
+  order_id: string;
+  bill_no: number;
+  kind: 'phone' | 'gadgets';
+  imei: string | null; // null: gadgets alone
+  product_name: string; // the phone, or the gadgets in the parcel
   cod_amount: number;
   courier_fee: number;
   status: DeliveryStatus;
@@ -109,6 +117,7 @@ export interface CodParcel {
   courier_branch: string | null;
   received_by_buyer_at: string | null;
   gadget_qty: number; // gadgets in the parcel with the phone
+  photos: ParcelPhoto[];
   late: boolean;
 }
 
@@ -120,6 +129,9 @@ export interface StoreSale {
   warranty_days: number; // 0 = no warranty
   customer?: { name?: string; phone?: string };
   gadgets?: GadgetLine[]; // on the same bill
+  /** Paid in baht: the shop's rate the seller showed the buyer (the sale stops if it changed). */
+  currency?: Currency;
+  thb_rate?: number;
 }
 
 /** An online sale: the phone goes to the buyer by courier, paid by transfer first or COD. */
@@ -134,6 +146,10 @@ export interface OnlineSale {
   courier_fee?: number;
   customer: { name?: string; phone: string; province: string; district: string };
   gadgets?: GadgetLine[]; // in the parcel with the phone; COD collects them too
+  /** Baht only with payment 'transfer': COD is always kip. */
+  /** Paid in baht: the shop's rate the seller showed the buyer (the sale stops if it changed). */
+  currency?: Currency;
+  thb_rate?: number;
 }
 
 /** What became of a sale. Returned and failed sales are not in revenue. */
@@ -147,6 +163,9 @@ export interface SaleRow {
   bill_code: string;
   imei: string | null; // null for a gadget bill
   product_name: string; // the gadgets, comma separated, for a gadget bill
+  model: string | null; // a phone's model and finish, to draw it
+  colour: string | null;
+  category: GadgetCategory | null; // a gadget bill's first gadget, for its icon
   branch_name: string;
   channel: Channel;
   payment_type: PaymentType;
@@ -161,6 +180,8 @@ export interface SaleRow {
   return_reason: string | null;
   gadget_qty: number; // gadgets on the bill, not taken back
   gadget_total: number;
+  pay_currency: Currency;
+  paid_thb: number | null; // the baht the buyer paid, when pay_currency is THB
 }
 
 /**
@@ -185,6 +206,12 @@ interface BillBase {
   gadgets_total: number;
   /** Phone after discount + gadgets, as sold (returns not taken off). */
   total: number;
+  /** Paid in baht: the baht paid, the shop's rate (BCEL − extra) and BCEL's rate and date. */
+  pay_currency: Currency;
+  paid_thb: number | null;
+  thb_rate: number | null;
+  bcel_rate: number | null;
+  thb_rate_date: string | null;
   branch_name: string;
   branch_address: string | null;
   branch_phone: string | null;
@@ -201,6 +228,8 @@ interface BillBase {
   province: string | null;
   district: string | null;
   courier_branch: string | null;
+  /** Photos of the parcel: packed, delivered. */
+  delivery_photos: ParcelPhoto[];
 }
 
 /** A phone's latest sale: its bill, with the gadgets sold with it. */
@@ -342,7 +371,6 @@ export interface BranchDetail {
   opening_hours: string | null;
   whatsapp: string | null;
   facebook: string | null;
-  telegram_chat_id: string | null;
   landlord: string | null;
   contract_start: string | null; // YYYY-MM-DD
   contract_end: string | null;
@@ -380,6 +408,7 @@ export interface Gadget {
   floor_price: number | null; // staff cannot sell one below this
   min_stock: number;
   active: boolean;
+  photo_path: string | null; // in the private gadget-photos bucket
   qty: number; // in the branch you look at (or all branches)
   avg_cost: number | null; // landed cost of one; null for staff
   stock_value: number | null; // null for staff
@@ -445,6 +474,33 @@ export interface GadgetSale {
   payment: 'cash' | 'transfer';
   lines: GadgetLine[];
   customer?: { name?: string; phone?: string };
+  /** Paid in baht: the shop's rate the seller showed the buyer (the sale stops if it changed). */
+  currency?: Currency;
+  thb_rate?: number;
+}
+
+/** Gadgets alone, sent by courier: paid first by transfer (kip or baht) or COD (kip). */
+export interface GadgetOnlineSale {
+  branch_id?: string;
+  payment: 'transfer' | 'cod';
+  lines: GadgetLine[];
+  courier_id: string;
+  courier_fee?: number;
+  tracking_no?: string;
+  courier_branch: string;
+  customer: { name?: string; phone: string; province: string; district: string };
+  currency?: Currency;
+  thb_rate?: number;
+}
+
+/** Evidence on a parcel: the box packed, and handed over or delivered. */
+export type ParcelPhotoKind = 'packed' | 'delivered';
+export interface ParcelPhoto {
+  id: string;
+  kind: ParcelPhotoKind;
+  path: string; // in the private parcel-photos bucket
+  at: string;
+  by: string | null;
 }
 
 /** Gadgets in from a supplier (admins). */
@@ -457,3 +513,18 @@ export interface GadgetReceipt {
   shipping_cost: number; // in the purchase currency
   lines: { gadget_id: string; qty: number; unit_price: number }[];
 }
+
+/** The baht rate today: BCEL's selling rate, the shop's extra and the rate sales use. */
+export type ThbQuote =
+  | { available: false; extra: number }
+  | {
+      available: true;
+      bcel_sell: number; // kip per baht
+      buy_note: number | null;
+      buy_eft: number | null;
+      rate_date: string; // BCEL's date for the rate
+      fetched_at: string;
+      source: 'bcel' | 'manual';
+      extra: number; // kip per baht taken off BCEL's rate
+      shop_rate: number; // bcel_sell − extra
+    };
