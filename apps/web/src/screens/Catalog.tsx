@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Banknote, Bell, CalendarDays, Factory, Globe, Hash, PackageCheck, PackagePlus, Phone, Plus, Receipt, ScanBarcode,
   Sparkles, Store, Tag, Trash, Truck, User,
 } from 'lucide-react';
 import {
-  formatKip, isValidImei, landedCosts, normalizeImei,
+  costFloor, formatKip, isValidImei, landedCosts, normalizeImei,
   type Condition, type Currency, type Product,
 } from '@stock/shared';
 import { api } from '../lib/supabase';
@@ -74,14 +74,16 @@ type Line = {
   region: string;
   price: string; // buying price per phone, purchase currency
   sale: string; // kip
-  floor: string; // kip
+  floor: string; // kip, typed by hand (used when floorAuto is off)
   /** Prices came from the product on file (or are empty), so follow it when the model changes. */
   auto: boolean;
+  /** The lowest price follows the cost: buying price + shipping share, plus the margin from Settings. */
+  floorAuto: boolean;
   imeis: string;
 };
 const parseImeis = (s: string) => [...new Set(s.split(/[\s,;]+/).map(normalizeImei).filter(Boolean))];
 const emptyLine = (condition: Condition = 'new'): Line => ({
-  model: '', storage: 0, colour: '', condition, region: '', price: '', sale: '', floor: '', auto: true, imeis: '',
+  model: '', storage: 0, colour: '', condition, region: '', price: '', sale: '', floor: '', auto: true, floorAuto: true, imeis: '',
 });
 const matchOf = (l: Line, products: Product[]) => products.find((p) =>
   same(p.model, l.model) && p.storage_gb === l.storage && same(p.colour, l.colour) && p.condition === l.condition && same(p.region_code, l.region));
@@ -98,6 +100,10 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
   const [date, setDate] = useState(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Vientiane' }));
   const [currency, setCurrency] = useState<Currency>('THB');
   const [fx, setFx] = useState('');
+  // The baht rate starts at BCEL's selling rate today (what buying baht costs); change it if you paid another rate.
+  const quote = useLoad(() => api.thbQuote(), []);
+  const bcel = quote.data?.quote.available ? quote.data.quote.bcel_sell : null;
+  useEffect(() => { if (bcel) setFx((v) => v || String(bcel)); }, [bcel]);
   const [shipping, setShipping] = useState('');
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
   const [sealed, setSealed] = useState(true);
@@ -127,6 +133,20 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
     let i = 0;
     return lines.map((l) => { const n = parseImeis(l.imeis).length; const c = n ? costs[i] : 0; i += n; return c; });
   }, [lines, shipping, rate]);
+  // Each line's cost per phone in kip, and from it the lowest price (cost + margin).
+  // Lines without IMEIs yet count as one phone, so the price shows while typing.
+  const rules = useLoad(() => api.priceRules(), []);
+  const margin = rules.data?.floor_margin_pct ?? null;
+  const unitCosts = useMemo(() => {
+    const goodsAll = lines.reduce((a, l) => a + Math.max(parseImeis(l.imeis).length, 1) * digits(l.price), 0);
+    return lines.map((l) => {
+      const p = digits(l.price);
+      return rate && p ? Math.round((p + (goodsAll > 0 ? (digits(shipping) * p) / goodsAll : 0)) * rate) : 0;
+    });
+  }, [lines, shipping, rate]);
+  const floors = unitCosts.map((c) => (margin != null && c ? costFloor(c, margin) : 0));
+  // Not known yet (no margin loaded): keep the price on file rather than clear it.
+  const floorOf = (l: Line, i: number) => (l.floorAuto && floors[i] ? floors[i] : l.floor ? digits(l.floor) : null);
   const count = lines.reduce((a, l) => a + parseImeis(l.imeis).length, 0);
   const goods = lines.reduce((a, l) => a + parseImeis(l.imeis).length * digits(l.price), 0);
   const landedTotal = rate ? Math.round((goods + digits(shipping)) * rate) : 0;
@@ -151,7 +171,7 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
   const setPrice = (i: number, patch: Partial<Pick<Line, 'sale' | 'floor'>>) => setLines((ls) => ls.map((l, j) => {
     if (j !== i) return l;
     const n = { ...l, ...patch };
-    return { ...n, auto: !n.sale && !n.floor };
+    return { ...n, auto: !n.sale && !n.floor, floorAuto: patch.floor !== undefined ? false : n.floorAuto };
   }));
 
   const submit = async () => {
@@ -163,15 +183,16 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
     const twice = all.find((x, i) => all.indexOf(x) !== i);
     if (twice) return setErr(`${t('duplicateImei')}: ${twice}`);
     if (lines.some((l) => !parseImeis(l.imeis).length)) return setErr(t('needImeis'));
-    if (lines.some((l) => l.floor && digits(l.floor) > digits(l.sale))) return setErr(`${t('floorPrice')} > ${t('salePrice')}`);
     if (!rate) return setErr(t('fxRate'));
+    if (lines.some((l, i) => !l.floorAuto && floors[i] && digits(l.floor) < floors[i])) return setErr(`${t('floorBelowCost')} ${t('landedCost').toLowerCase()} + ${margin}%`);
+    if (lines.some((l, i) => (floorOf(l, i) ?? 0) > digits(l.sale))) return setErr(`${t('floorPrice')} > ${t('salePrice')}`);
     setBusy(true);
     try {
       // Find or make each line's product, and keep its prices up to date.
       let known = [...productList];
       const ids: string[] = [];
-      for (const l of lines) {
-        const prices = { sale_price: l.sale ? digits(l.sale) : null, floor_price: l.floor ? digits(l.floor) : null };
+      for (const [i, l] of lines.entries()) {
+        const prices = { sale_price: l.sale ? digits(l.sale) : null, floor_price: floorOf(l, i) };
         let p = matchOf(l, known);
         if (!p) {
           try {
@@ -243,8 +264,9 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
               options={[{ id: 'THB', label: '฿ THB' }, { id: 'LAK', label: '₭ LAK' }]} />
             <div className="fields two">
               {currency === 'THB' && (
-                <Field label={t('fxRate')} icon={Banknote}>
-                  <input inputMode="decimal" required value={fx} onChange={(e) => setFx(e.target.value.replace(/[^\d.]/g, ''))} placeholder="680" />
+                <Field label={t('fxRate')} icon={Banknote} error={tried && !rate ? t('fxRateNeeded') : null}
+                  hint={bcel ? `${t('bcelSells')}: ${bcel}` : undefined}>
+                  <input inputMode="decimal" required value={fx} onChange={(e) => setFx(e.target.value.replace(/[^\d.]/g, ''))} />
                 </Field>
               )}
               <Field label={`${t('shipping')} (${currency})`} icon={Truck} optional={t('optional')}>
@@ -256,6 +278,8 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
           <h2 className="section-title">{t('phonesSection')}</h2>
           {lines.map((l, i) => (
             <LineCard key={i} i={i} l={l} total={lines.length} currency={currency} landed={preview[i] ?? 0} tried={tried}
+              unitCost={unitCosts[i]} floorCalc={floors[i]} margin={margin}
+              floorMissing={!digits(l.price) ? t('floorNeedsBuy') : !rate ? t('floorNeedsRate') : margin == null ? (rules.error ?? t('loading')) : null}
               match={l.model && l.colour ? matchOf(l, productList) : undefined} modelOptions={modelOptions}
               onIdentity={(p) => setLine(i, p)} onPrice={(p) => setPrice(i, p)}
               onChange={(p) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, ...p } : x)))}
@@ -313,8 +337,12 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
   );
 }
 
-function LineCard({ i, l, total, currency, landed, tried, match, modelOptions, onIdentity, onPrice, onChange, onRemove, onScan }: {
+function LineCard({ i, l, total, currency, landed, tried, unitCost, floorCalc, margin, floorMissing, match, modelOptions, onIdentity, onPrice, onChange, onRemove, onScan }: {
   i: number; l: Line; total: number; currency: Currency; landed: number; tried: boolean; match: Product | undefined;
+  /** Cost of one phone of this line in kip, its lowest price from it (0: not known yet), and the margin. */
+  unitCost: number; floorCalc: number; margin: number | null;
+  /** Why the lowest price cannot be worked out yet (null: it can). */
+  floorMissing: string | null;
   modelOptions: SelectOption[];
   onIdentity: (p: Partial<Line>) => void;
   onPrice: (p: Partial<Pick<Line, 'sale' | 'floor'>>) => void;
@@ -325,7 +353,13 @@ function LineCard({ i, l, total, currency, landed, tried, match, modelOptions, o
   const { t } = useApp();
   const list = parseImeis(l.imeis);
   const sizes = storageFor(l.model);
-  const floorErr = l.floor && digits(l.floor) > digits(l.sale) ? `${t('floorPrice')} > ${t('salePrice')}` : null;
+  const floor = l.floorAuto ? floorCalc : digits(l.floor);
+  const floorErr = !l.floorAuto && floorCalc && l.floor && digits(l.floor) < floorCalc
+    ? `${t('floorBelowCost')} ${formatKip(floorCalc)}`
+    : floor && digits(l.sale) && floor > digits(l.sale) ? `${t('floorPrice')} > ${t('salePrice')}` : null;
+  const floorHint = l.floorAuto
+    ? floorCalc ? `${t('landedCost')} ${formatKip(unitCost)} + ${margin}%` : floorMissing ?? t('floorFromCost')
+    : t('floorPriceHint');
   return (
     <section className="card line-card">
       <div className="card-head">
@@ -384,11 +418,17 @@ function LineCard({ i, l, total, currency, landed, tried, match, modelOptions, o
           <Field label={`${t('buyPrice')} (${currency})`} icon={Banknote}>
             <input inputMode="numeric" required value={l.price} onChange={(e) => onChange({ price: reformat(e.target.value) })} />
           </Field>
-          <Field label={`${t('salePrice')} (₭)`} icon={Tag} hint={t('salePriceHint')}>
+          <Field label={`${t('salePrice')} (₭)`} icon={Tag}
+            hint={floor ? `${t('salePriceHint')} · ${t('atLeast')} ${formatKip(floor)}` : t('salePriceHint')}>
             <input inputMode="numeric" required value={l.sale} onChange={(e) => onPrice({ sale: reformat(e.target.value) })} />
           </Field>
-          <Field label={`${t('floorPrice')} (₭)`} icon={Banknote} optional={t('optional')} error={floorErr} hint={t('floorPriceHint')}>
-            <input inputMode="numeric" value={l.floor} onChange={(e) => onPrice({ floor: reformat(e.target.value) })} />
+          <Field label={`${t('floorPrice')} (₭)`} icon={Banknote} error={floorErr} hint={floorHint}
+            trailing={l.floorAuto
+              ? <Badge tone="accent">{t('floorAuto')}</Badge>
+              : floorCalc ? <button type="button" className="btn soft sm" onClick={() => onChange({ floorAuto: true, floor: '' })}>{t('floorUseAuto')}</button> : undefined}>
+            <input inputMode="numeric" value={l.floorAuto ? kipInput(floorCalc || null) : l.floor}
+              placeholder={l.floorAuto ? '–' : undefined}
+              onChange={(e) => onPrice({ floor: reformat(e.target.value) })} />
           </Field>
         </div>
       </div>

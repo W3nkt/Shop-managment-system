@@ -104,6 +104,47 @@ const periodArgs = (c: { req: { query: (k: string) => string | undefined } }) =>
 app.get('/me', async (c) => {
   const r = await rpc(c.var.db, 'my_profile');
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  // The activity log notes the sign-in (once per session), without holding up the answer.
+  const signIn = rpc(c.var.db, 'log_sign_in').then((x) => { if (x.error) console.error('log_sign_in', x.error.code, x.error.message); });
+  try { c.executionCtx.waitUntil(signIn); } catch { await signIn; }
+  return c.json(r.data);
+});
+
+// Lowest price from cost: the margin added to a phone's landed cost (admins read it, the super admin sets it).
+app.get('/price-rules', async (c) => {
+  const r = await rpc(c.var.db, 'price_rules');
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
+});
+
+app.post('/price-rules', async (c) => {
+  const b = await c.req.json<{ floor_margin_pct?: unknown }>();
+  const pct = Number(b.floor_margin_pct);
+  if (b.floor_margin_pct === '' || b.floor_margin_pct === null || !Number.isFinite(pct) || pct < 0 || pct > 100) {
+    return c.json(bad('the margin is 0 to 100%').body, 400);
+  }
+  const w = await rpc(c.var.db, 'set_floor_margin', { p_pct: pct });
+  if (w.error) { const f = fail(w.error); return c.json(f.body, f.status); }
+  const r = await rpc(c.var.db, 'price_rules');
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
+});
+
+// The activity log: who did what, when and where. The database lets only the super admin read it.
+const AREAS = ['sale', 'money', 'stock', 'people', 'setup', 'access'];
+app.get('/activity', async (c) => {
+  const branch = c.req.query('branch') || null;
+  const user = c.req.query('user') || null;
+  const area = c.req.query('area') || null;
+  const before = c.req.query('before') || null;
+  if ((branch && !UUID.test(branch)) || (user && !UUID.test(user))) return c.json(bad('not found').body, 400);
+  if (area && !AREAS.includes(area)) return c.json(bad('area is not valid').body, 400);
+  if (before && !/^\d{1,15}$/.test(before)) return c.json(bad('before is not valid').body, 400);
+  const r = await rpc(c.var.db, 'activity', {
+    p_from: day(c.req.query('from')), p_to: day(c.req.query('to')),
+    p_branch: branch, p_user: user, p_area: area, p_before: before ? Number(before) : null,
+  });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json(r.data);
 });
 
@@ -131,7 +172,9 @@ app.get('/devices/:imei', async (c) => {
   const device = (list.data as { imei: string; id: string }[]).find((d) => d.imei === imei);
   if (!device) return c.json({ error: 'no phone with this IMEI' }, 404);
   const pr = await c.var.db.from('products').select('sale_price,floor_price').eq('id', (device as { product_id?: string }).product_id ?? '').maybeSingle();
-  Object.assign(device, { sale_price: pr.data?.sale_price ?? null, floor_price: pr.data?.floor_price ?? null });
+  // The lowest price of this phone: its model's, or its cost plus the margin when that is higher.
+  const floor = await rpc<number | null>(c.var.db, 'phone_floor', { p_imei: imei });
+  Object.assign(device, { sale_price: pr.data?.sale_price ?? null, floor_price: floor.error ? pr.data?.floor_price ?? null : floor.data ?? null });
   const ev = await c.var.db.from('device_events').select('from_status,to_status,at,note').eq('device_id', device.id).order('at');
   const sale = await rpc(c.var.db, 'device_sale', { p_imei: imei });
   return c.json({ device, events: ev.data ?? [], sale: sale.data ?? null });

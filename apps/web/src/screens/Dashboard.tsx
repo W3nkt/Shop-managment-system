@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import {
-  Banknote, CalendarRange, ChartColumn, ChartPie, CircleCheck, Clock, PackageCheck, PackageX, Percent, ReceiptText, Smartphone, Store, Table2, Tag,
+  Banknote, CalendarRange, ChartColumn, ChevronLeft, ChevronRight, ChartPie, CircleCheck, Clock, PackageCheck, PackageX, Percent, ReceiptText, Smartphone, Store, Table2, Tag,
   TrendingUp, Truck, TriangleExclamationPoint, Undo2, Wallet,
 } from 'lucide-react';
 import { formatKip, formatThb, placeLabel, seesMoney, type Dashboard, type DayRange, type Period, type SaleRow, type SaleState } from '@stock/shared';
 import { api } from '../lib/supabase';
-import { dateTime, shortDate, useApp, useLoad } from '../lib/app';
+import { dateTime, shortDate, useApp, useLoad, weekdayDate } from '../lib/app';
 import { CourierLogo } from '../components/CourierLogo';
 import { PhoneArt } from '../components/PhoneArt';
 import { GadgetIcon } from './Gadgets';
 import type { Tone } from '../lib/status';
 import { navigate } from '../lib/router';
+import { RangePicker, addDays, addMonths, dayOf, monthOf, monthRange, monthShort, monthTitle } from '../components/RangePicker';
 import { Alert, Badge, CardHead, Delta, EmptyState, PageHeader, Segmented, Skeleton, Stat } from '../components/ui';
 import { BarList, Donut, Legend, Sparkline, TrendChart, type Slice } from '../components/charts';
 
@@ -46,7 +47,7 @@ export function DashboardScreen() {
         <div className="stack" style={{ opacity: loading ? 0.6 : 1, transition: 'opacity .2s' }}>
           <Kpis d={d} money={money} />
           <div className="grid-main eq">
-            {money ? <ProfitCard d={d} /> : <StockCard d={d} />}
+            {money ? <ProfitCard key={period} d={d} period={period} /> : <StockCard d={d} />}
             {money ? <StockCard d={d} /> : <CodCard d={d} />}
           </div>
           <div className="grid grid-2 eq">
@@ -92,25 +93,76 @@ function Kpis({ d, money }: { d: Dashboard; money: boolean }) {
   );
 }
 
-function ProfitCard({ d }: { d: Dashboard }) {
-  const { t, lang } = useApp();
+/** Each period's step for the card's arrows; a custom period has none (its days are picked above). */
+type Step = 'day' | 'week' | 'month' | 'year';
+const STEP: Partial<Record<Period, Step>> = { today: 'day', '7d': 'week', month: 'month', year: 'year' };
+
+/** The days shown `back` steps before the dashboard's own period (back 0 = that period). */
+function stepRange(step: Step, back: number): DayRange {
+  const today = dayOf(new Date());
+  if (step === 'day') { const day = addDays(today, -back); return { from: day, to: day }; }
+  if (step === 'week') { const to = addDays(today, -7 * back); return { from: addDays(to, -6), to }; }
+  if (step === 'month') return monthRange(addMonths(monthOf(today), -back));
+  const y = Number(today.slice(0, 4)) - back;
+  return { from: `${y}-01-01`, to: back ? `${y}-12-31` : today };
+}
+
+/**
+ * Profit by day (by month for a year). The arrows in the heading step back and
+ * forth from the dashboard's period: a day, 7 days, a month or a year at a time.
+ */
+function ProfitCard({ d, period }: { d: Dashboard; period: Period }) {
+  const { t, lang, branch } = useApp();
   const [view, setView] = useState<'chart' | 'table'>('chart');
-  const points = d.daily_profit.map((x) => ({ key: x.day, label: shortDate(x.day, lang), value: x.profit }));
+  const step = STEP[period];
+  const [back, setBack] = useState(0);
+  const range = step ? stepRange(step, back) : null;
+  // The dashboard already holds its own period; earlier ones are loaded here.
+  const own = !range || back === 0;
+  const other = useLoad(() => (own ? Promise.resolve(null) : api.dashboard('custom', branch, range)), [own, range?.from, range?.to, branch]);
+  const m = own ? d : other.data;
+  const points = (m?.daily_profit ?? []).map((x) => (x.day.length === 7
+    ? { key: x.day, label: monthShort(x.day, lang), tip: monthTitle(x.day, lang), value: x.profit }
+    : { key: x.day, label: String(Number(x.day.slice(8, 10))), tip: shortDate(x.day, lang), value: x.profit }));
   const enough = points.length >= 4;
+  const title = !step || !range ? null
+    : step === 'day' ? (back === 0 ? t('today') : back === 1 ? t('yesterday') : weekdayDate(range.from, lang))
+    : step === 'week' ? `${shortDate(range.from, lang)} – ${shortDate(range.to, lang)}`
+    : step === 'month' ? monthTitle(monthOf(range.from), lang)
+    : range.from.slice(0, 4);
   return (
     <section className="card">
-      <CardHead icon={ChartColumn} title={t('dailyProfit')} subtitle={`${d.units_sold} ${t('unitsSold')}`}
-        actions={enough ? (
-          <Segmented label={t('dailyProfit')} value={view} onChange={setView}
-            options={[{ id: 'chart', label: t('showChart'), icon: ChartColumn }, { id: 'table', label: t('showTable'), icon: Table2 }]} />
+      <CardHead icon={ChartColumn} title={t('dailyProfit')} subtitle={`${m?.units_sold ?? 0} ${t('unitsSold')}`} className="wraps"
+        actions={(title || enough) ? (
+          <div className="head-tools">
+            {title && (
+              <div className="step-nav">
+                <button type="button" className="icon-btn sm" onClick={() => setBack((b) => b + 1)} aria-label={t('earlier')} title={t('earlier')}>
+                  <ChevronLeft size={18} />
+                </button>
+                <b aria-live="polite">{title}</b>
+                <button type="button" className="icon-btn sm" onClick={() => setBack((b) => Math.max(0, b - 1))} disabled={back === 0}
+                  aria-label={t('later')} title={t('later')}>
+                  <ChevronRight size={18} />
+                </button>
+              </div>
+            )}
+            {enough && (
+              <Segmented label={t('dailyProfit')} value={view} onChange={setView} className="icon-only"
+                options={[{ id: 'chart', label: t('showChart'), icon: ChartColumn }, { id: 'table', label: t('showTable'), icon: Table2 }]} />
+            )}
+          </div>
         ) : undefined} />
+      {other.error && !own && <Alert>{other.error}</Alert>}
+      {!m ? <Skeleton rows={1} height={230} /> : (
+      <div className="col" style={{ flex: 1, opacity: !own && other.loading ? 0.6 : 1, transition: 'opacity .2s' }}>
       {!points.length || points.every((p) => p.value === 0) ? (
         <EmptyState icon={ChartColumn} title={t('noSalesYet')} />
       ) : !enough ? (
         // Fewer than four days is a number, not a chart.
         <div className="col gap-s">
-          <span className="hero-number">{formatKip(d.gross_profit ?? 0)}</span>
-          <Delta now={d.gross_profit ?? 0} before={d.prev_gross_profit} label={t('vsPrevious')} />
+          <span className="hero-number">{formatKip(m.gross_profit ?? 0)}</span>
+          <Delta now={m.gross_profit ?? 0} before={m.prev_gross_profit} label={t('vsPrevious')} />
         </div>
       ) : view === 'chart' ? (
         <TrendChart data={points} height={230} fill format={(v) => formatKip(v)} ariaLabel={t('dailyProfit')} />
@@ -120,11 +172,13 @@ function ProfitCard({ d }: { d: Dashboard }) {
             <thead><tr><th>{t('day')}</th><th className="r">{t('profit')}</th></tr></thead>
             <tbody>
               {[...points].reverse().map((p) => (
-                <tr key={p.key}><td>{p.label}</td><td className="r">{formatKip(p.value)}</td></tr>
+                <tr key={p.key}><td>{p.tip}</td><td className="r">{formatKip(p.value)}</td></tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      </div>
       )}
     </section>
   );
@@ -288,6 +342,7 @@ function SalesCard({ period, range }: { period: Period; range: DayRange | null }
                     <span className="small muted ellipsis">
                       {dateTime(s.created_at, lang)} · {online(s) ? t('online') : t('inStore')} · {pay(s)}{showBranch ? ` · ${s.branch_name}` : ''}
                     </span>
+                    {s.seller && <span className="small muted ellipsis">{t('soldBy')}: <b>{s.seller}</b></span>}
                     {s.province && !out(s) && (
                       <span className="small muted sale-courier">
                         <CourierLogo name={s.courier} size={18} />
@@ -322,50 +377,5 @@ function SaleArt({ s }: { s: SaleRow }) {
     <span className="sale-art" aria-hidden="true">
       <PhoneArt model={s.model ?? s.product_name} colour={s.colour ?? s.product_name} size={34} />
     </span>
-  );
-}
-
-// ---------------------------------------------------------------- custom period
-const MAX_DAYS = 731; // the server takes 2 years at most
-
-/** YYYY-MM-DD of a local date (or of the first day of its month). */
-function dayOf(d: Date, start?: 'month') {
-  const x = new Date(d.getFullYear(), d.getMonth(), start ? 1 : d.getDate());
-  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
-}
-const addDays = (day: string, n: number) => {
-  const [y, m, dd] = day.split('-').map(Number);
-  return dayOf(new Date(y, m - 1, dd + n));
-};
-const daysBetween = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
-
-/** The first and last day; each keeps the other in order and within 2 years. */
-function RangePicker({ value, onChange }: { value: DayRange; onChange: (r: DayRange) => void }) {
-  const { t } = useApp();
-  const today = dayOf(new Date());
-  const setFrom = (from: string) => {
-    if (!from) return;
-    let to = value.to < from ? from : value.to;
-    if (daysBetween(from, to) > MAX_DAYS) to = addDays(from, MAX_DAYS);
-    onChange({ from, to: to > today ? today : to });
-  };
-  const setTo = (to: string) => {
-    if (!to) return;
-    let from = value.from > to ? to : value.from;
-    if (daysBetween(from, to) > MAX_DAYS) from = addDays(to, -MAX_DAYS);
-    onChange({ from, to });
-  };
-  return (
-    <div className="range-bar" role="group" aria-label={t('customPeriod')}>
-      <CalendarRange size={18} className="muted" aria-hidden />
-      <label className="range-field">
-        <span>{t('fromDay')}</span>
-        <input type="date" value={value.from} max={today} onChange={(e) => setFrom(e.target.value)} />
-      </label>
-      <label className="range-field">
-        <span>{t('toDay')}</span>
-        <input type="date" value={value.to} min={value.from} max={today} onChange={(e) => setTo(e.target.value)} />
-      </label>
-    </div>
   );
 }

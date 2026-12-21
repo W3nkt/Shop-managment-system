@@ -182,6 +182,7 @@ export interface SaleRow {
   gadget_total: number;
   pay_currency: Currency;
   paid_thb: number | null; // the baht the buyer paid, when pay_currency is THB
+  seller: string | null; // who made the sale
 }
 
 /**
@@ -528,3 +529,55 @@ export type ThbQuote =
       extra: number; // kip per baht taken off BCEL's rate
       shop_rate: number; // bcel_sell − extra
     };
+
+/** The activity log (super admin only): one entry per action, with every row it changed. */
+export type ActivityArea = 'sale' | 'money' | 'stock' | 'people' | 'setup' | 'access';
+
+export interface ActivityItem {
+  /** The table changed, or 'session' for a sign-in. */
+  entity: string;
+  op: 'insert' | 'update' | 'delete' | 'sign_in';
+  id: string | null;
+  /** The row after the change (before it, for a delete). */
+  row: Record<string, unknown> | null;
+  /** An update: the old values of the columns that changed. */
+  changes: Record<string, unknown> | null;
+  /** Names behind the row's ids. */
+  ref: {
+    device?: { imei: string; name: string };
+    gadget?: string;
+    product?: string;
+    supplier?: string;
+    courier?: string;
+    customer?: string;
+    bill_no?: number;
+    branch?: string;
+    from_branch?: string;
+    to_branch?: string;
+  };
+}
+
+export interface ActivityGroup {
+  tx: string;
+  /** For paging: pass the oldest shown as `before`. */
+  last_id: number;
+  at: string;
+  area: ActivityArea;
+  /** Rows changed; items holds the first 80. */
+  count: number;
+  actor: { user_id: string | null; source: 'app' | 'server' | 'database'; name: string | null; email: string | null; role: Role | null };
+  branches: string[];
+  items: ActivityItem[];
+}
+
+export interface ActivityPage {
+  from: string;
+  to: string;
+  groups: ActivityGroup[];
+  people: { user_id: string; name: string; role: Role; branch_name: string | null }[];
+}
+
+/** Lowest price from cost: a phone's lowest price is its landed cost plus this margin (or its model's, when higher). */
+export interface PriceRules {
+  floor_margin_pct: number;
+}

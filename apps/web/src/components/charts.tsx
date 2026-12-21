@@ -50,7 +50,8 @@ function barPath(x: number, w: number, y0: number, y1: number) {
 
 export interface Point {
   key: string;
-  label: string; // shown on the axis and in the tooltip
+  label: string; // shown on the axis (and in the tooltip, without tip)
+  tip?: string; // the tooltip's label, when the axis shows less (e.g. "18" on the axis, "18 Dec" here)
   value: number;
 }
 
@@ -144,7 +145,7 @@ export function TrendChart({ data, height: minHeight = 200, fill = false, format
       {h && hover != null && (
         <div className="tooltip" style={{ left: Math.min(Math.max(xAt(hover), 70), width - 70), top: Math.max(0, y(Math.max(h.value, 0)) - 8) }}>
           <b>{format(h.value)}</b>
-          <span>{h.label}</span>
+          <span>{h.tip ?? h.label}</span>
         </div>
       )}
     </div>

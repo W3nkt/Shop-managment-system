@@ -18,7 +18,7 @@ import { StockScreen } from './screens/Stock';
 import { ScanScreen } from './screens/Scan';
 import { CodScreen } from './screens/Cod';
 import { SettingsScreen } from './screens/More';
-import { LogoMark } from './components/Logo';
+import { DevelopedBy, LogoMark } from './components/Logo';
 import { syncPush } from './lib/push';
 
 export function App() {
@@ -119,6 +119,7 @@ function Shell() {
             </div>
             <button className="icon-btn sm" onClick={() => supabase.auth.signOut()} aria-label={t('signOut')} title={t('signOut')}><LogOut size={17} /></button>
           </div>
+          <DevelopedBy className="side-credit" label={t('developedBy')} />
         </div>
       </aside>
 

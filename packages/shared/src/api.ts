@@ -1,7 +1,7 @@
 // A small typed client for /api/v1. The web app uses it today; the mobile app
 // will import the same file, so both speak to the backend the same way.
 import type {
-  Availability, Bill, Branch, DayRange, BranchDetail, Person, Role, CodParcel, Courier, Dashboard, Device, DeviceSale, Gadget, GadgetMove,
+  ActivityArea, ActivityPage, Availability, PriceRules, Bill, Branch, DayRange, BranchDetail, Person, Role, CodParcel, Courier, Dashboard, Device, DeviceSale, Gadget, GadgetMove,
   GadgetReceipt, GadgetSale, GadgetOnlineSale, ParcelPhoto, ParcelPhotoKind, ThbQuote, Me, NewGadget, NewProduct, NewPurchase, OnlineSale, OpenClaim, Period, Product, SaleRow, StoreSale,
   Supplier, WarrantyCheck,
 } from './types';
@@ -61,6 +61,12 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     returnSale: (imei: string, reason: string) => post<{ return_id: string | null }>(`/devices/${imei}/return`, { reason }),
     sales: (period: Period, branch?: string | null, range?: DayRange | null) =>
       call<{ sales: SaleRow[] }>(`/sales${qs({ period, branch, from: range?.from, to: range?.to })}`),
+    /** The margin over cost that makes a phone's lowest price (admins read it, the super admin sets it). */
+    priceRules: () => call<PriceRules>('/price-rules'),
+    saveFloorMargin: (pct: number) => post<PriceRules>('/price-rules', { floor_margin_pct: pct }),
+    /** The activity log (super admin only). before: the last_id of the oldest entry already shown. */
+    activity: (q: { from?: string; to?: string; branch?: string | null; user?: string | null; area?: ActivityArea | null; before?: number | null }) =>
+      call<ActivityPage>(`/activity${qs({ from: q.from, to: q.to, branch: q.branch, user: q.user, area: q.area, before: q.before ? String(q.before) : null })}`),
     /** Web push: the server's public key, and this browser's address for the signed-in person. */
     pushKey: () => call<{ key: string | null }>('/push/key'),
     pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string }; lang: string }) => post<{ ok: true }>('/push/subscribe', sub),

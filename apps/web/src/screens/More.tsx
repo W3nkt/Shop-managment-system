@@ -1,16 +1,19 @@
 import { useState } from 'react';
-import { ChevronRight, Factory, Languages, LogOut, Monitor, Moon, Palette, Store, Sun, Users, type LucideIcon } from 'lucide-react';
+import { ChevronRight, Factory, Languages, LogOut, Monitor, Moon, Palette, ScrollText, Store, Sun, Users, type LucideIcon } from 'lucide-react';
 import { seesMoney } from '@stock/shared';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/app';
 import { useTheme } from '../lib/theme';
 import { Avatar, Badge, CardHead, PageHeader, Segmented, SubHeader } from '../components/ui';
 import { ThbRateCard } from '../components/Baht';
+import { FloorMarginCard } from '../components/PriceRules';
 import { PushCard } from '../components/Push';
 import { SuppliersScreen } from './Catalog';
 import { BranchScreen, BranchesScreen, PeopleCard } from './Branches';
+import { ActivityScreen } from './Activity';
+import { DevelopedBy } from '../components/Logo';
 
-type Page = { name: 'suppliers' | 'branches' | 'people' } | { name: 'branch'; id: string | null };
+type Page = { name: 'suppliers' | 'branches' | 'people' | 'activity' } | { name: 'branch'; id: string | null };
 
 /** Settings: your account, suppliers, branches and people, look and language. */
 export function SettingsScreen() {
@@ -31,8 +34,10 @@ export function SettingsScreen() {
     return <SubPeople title={t('superAdmin')} onBack={back} branchId={null} />;
   }
   if (page?.name === 'people') return <SubPeople title={t('people')} onBack={back} branchId={me.branch_id} />;
+  if (page?.name === 'activity') return <ActivityScreen onBack={back} />;
 
   const items: { label: string; hint: string; icon: LucideIcon; tone: string; page: Page; show: boolean }[] = [
+    { label: t('activity'), hint: t('activityHint'), icon: ScrollText, tone: 'tone-accent', page: { name: 'activity' }, show: me.role === 'super_admin' },
     { label: t('suppliers'), hint: t('suppliersHint'), icon: Factory, tone: 'tone-info', page: { name: 'suppliers' }, show: admin },
     { label: t('branches'), hint: t('branchesHint'), icon: Store, tone: 'tone-violet', page: { name: 'branches' }, show: me.role === 'super_admin' },
     { label: t('people'), hint: t('peopleHint'), icon: Users, tone: 'tone-cyan', page: { name: 'people' }, show: me.role === 'branch_admin' },
@@ -64,6 +69,7 @@ export function SettingsScreen() {
             ))}
           </nav>
           )}
+          {me.role === 'super_admin' && <FloorMarginCard />}
           {me.role === 'super_admin' && <ThbRateCard />}
         </div>
         <div className="stack">
@@ -86,6 +92,7 @@ export function SettingsScreen() {
           </section>
           <PushCard />
           <button className="btn danger lg" onClick={() => supabase.auth.signOut()}><LogOut size={18} /> {t('signOut')}</button>
+          <DevelopedBy className="settings-credit" label={t('developedBy')} />
         </div>
       </div>
     </>

@@ -3,7 +3,7 @@ import { ArrowLeft, Boxes, KeyRound, LoaderCircle, Mail, MapPinned, Moon, ScanBa
 import { supabase } from '../lib/supabase';
 import { useTheme } from '../lib/theme';
 import { LoginShowcase } from '../components/LoginShowcase';
-import { LogoMark } from '../components/Logo';
+import { LogoMark, DeveloperLink } from '../components/Logo';
 import { Turnstile } from '../components/Turnstile';
 
 // Email code sign-in. Only invited emails get into the shop. The code's length
@@ -119,6 +119,7 @@ export function Login() {
           )}
           {error && <div className="alert tone-danger" role="alert">{error}</div>}
           <p className="login-foot"><ShieldCheck size={15} aria-hidden /> ສະເພາະພະນັກງານທີ່ຖືກເຊີນ · Invited staff only</p>
+          <p className="login-credit">ພັດທະນາໂດຍ · Developed by <DeveloperLink /></p>
         </div>
       </main>
     </div>

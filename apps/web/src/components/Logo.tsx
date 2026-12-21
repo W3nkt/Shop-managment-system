@@ -51,3 +51,17 @@ export function LogoMono({ className = '' }: { className?: string }) {
     </svg>
   );
 }
+
+/** Who built the app, and their site. */
+export const DEVELOPER = 'Jongka Lab';
+export const DEVELOPER_URL = 'https://jongkalab.com/';
+
+/** "Jongka Lab", linking to its site in a new tab. */
+export function DeveloperLink() {
+  return <a className="credit-link" href={DEVELOPER_URL} target="_blank" rel="noopener noreferrer">{DEVELOPER}</a>;
+}
+
+/** "Developed by Jongka Lab", in the reader's language when the app knows it. */
+export function DevelopedBy({ className = '', label = 'Developed by' }: { className?: string; label?: string }) {
+  return <p className={`credit ${className}`}>{label} <DeveloperLink /></p>;
+}

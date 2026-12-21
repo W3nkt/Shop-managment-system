@@ -43,3 +43,20 @@ export function thbFor(kip: number, rate: number): number {
   if (!(rateCents > 0) || !(kip > 0)) return 0;
   return Math.max(Math.ceil((Math.round(kip) * 100) / rateCents), 1);
 }
+
+/**
+ * The lowest price of a phone that cost the shop `landedKip`: the cost plus the
+ * margin, rounded up to the next 1,000 kip. The database applies the same rule
+ * (cost_floor) when staff sell.
+ */
+export function costFloor(landedKip: number, marginPct: number): number {
+  const cost = Math.round(landedKip);
+  if (!(cost > 0)) return 0;
+  // Whole numbers only: 13,600,000 × 1.05 in floating point is a hair over 14,280,000.
+  const n = cost * (10_000 + Math.round(Math.max(0, marginPct) * 100)); // in 1/10,000 kip
+  const unit = 10_000_000; // 1,000 kip
+  let q = Math.floor(n / unit);
+  let r = n - q * unit;
+  if (r < 0) { q -= 1; r += unit; }
+  return (r > 0 ? q + 1 : q) * 1000;
+}

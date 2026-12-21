@@ -38,11 +38,11 @@ export function SubHeader({ title, subtitle, onBack, actions, badge }: {
   );
 }
 
-export function CardHead({ icon: Icon, title, subtitle, actions, tone = 'accent' }: {
-  icon?: LucideIcon; title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; tone?: Tone;
+export function CardHead({ icon: Icon, title, subtitle, actions, tone = 'accent', className }: {
+  icon?: LucideIcon; title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; tone?: Tone; className?: string;
 }) {
   return (
-    <div className="card-head">
+    <div className={className ? `card-head ${className}` : 'card-head'}>
       {Icon && <span className={`card-icon tone-${tone}`}><Icon size={18} aria-hidden /></span>}
       <div className="grow">
         <h2>{title}</h2>
