@@ -179,7 +179,36 @@ select pg_temp.check((dashboard('today') ->> 'gross_profit')::bigint = (27000000
 select pg_temp.check(jsonb_array_length(dashboard('month') -> 'by_branch') = 2, 'super admin gets one row per branch');
 select pg_temp.check((dashboard('month', 'b0000000-0000-0000-0000-00000000000b') ->> 'units_sold')::int = 0, 'Branch B alone sold nothing');
 select pg_temp.check(jsonb_array_length(dashboard('year') -> 'daily_profit') = 12, 'year view has 12 months');
+select pg_temp.check((select sum((e ->> 'units')::int) from jsonb_array_elements(dashboard('today') -> 'best_sellers') e) = 2,
+                     'best sellers count the two phones sold today');
+select pg_temp.check((dashboard('today') -> 'cod_parcels' ->> 'completed')::int = 1, 'the settled parcel counts as completed');
+select pg_temp.check((dashboard('month') ->> 'late_parcels')::int = 0, 'no parcel is late');
+select pg_temp.check(jsonb_array_length(dashboard('month') -> 'stock_by_branch') = 2, 'stock by branch: one row a branch');
+select pg_temp.check(jsonb_array_length(branch_compare('month') -> 'branches') = 2, 'compare: one row a branch');
+select pg_temp.check((branch_compare('today') -> 'branches' -> 0 ->> 'units')::int = 2, 'compare: the branch that sold comes first');
+select pg_temp.check((select sum((e ->> 'profit')::bigint) from jsonb_array_elements(branch_compare('today') -> 'branches') e)
+                     = (dashboard('today') ->> 'gross_profit')::bigint
+                     and (select sum((e ->> 'revenue')::bigint) from jsonb_array_elements(branch_compare('today') -> 'branches') e)
+                     = (dashboard('today') ->> 'revenue')::bigint, 'compare: revenue and profit add up to the dashboard');
+select pg_temp.check(jsonb_array_length(branch_compare('year') -> 'branches' -> 0 -> 'series') = 12
+                     and jsonb_array_length(branch_compare('today') -> 'branches' -> 0 -> 'series') = 1, 'compare: a point a month or a day');
+select pg_temp.check((select sum((e ->> 'units')::int) from jsonb_array_elements(branch_compare('today') -> 'top_sellers') e) = 2,
+                     'compare: top sellers count the two phones');
+reset role; select pg_temp.as_user(3); set role authenticated;
+select pg_temp.check((select sum((e ->> 'units')::int) from jsonb_array_elements(dashboard('month') -> 'daily_profit') e) >= 1
+                     and not exists (select 1 from jsonb_array_elements(dashboard('month') -> 'daily_profit') e
+                                     where e ->> 'revenue' is not null or e ->> 'profit' is not null),
+                     'staff see phones sold by day, never money');
+do $$ begin
+  perform branch_compare('month');
+  raise exception 'should not get here';
+exception when insufficient_privilege then raise notice 'ok: staff cannot compare branches';
+end $$;
+select pg_temp.check(jsonb_array_length(dashboard('month') -> 'stock_by_branch') = 1, 'staff see their own branch stock only');
+reset role; select pg_temp.as_user(1); set role authenticated;
 select pg_temp.check((dashboard('month') -> 'counts' ->> 'issues')::int = 1, 'quarantined phone counts as an issue');
+select pg_temp.check((dashboard('month') -> 'counts' -> 'by_status' ->> 'quarantine')::int = 1
+                     and (dashboard('month') -> 'counts' -> 'by_status' ->> 'sold')::int = 2, 'phones counted by state');
 select transfer_device('352099001761481', 'b0000000-0000-0000-0000-00000000000b', 'needs repair at B');
 reset role; select pg_temp.as_user(4); set role authenticated;
 select pg_temp.check((select count(*) from devices) = 1, 'transferred phone now shows in Branch B');
@@ -189,6 +218,11 @@ do $$ begin
   perform dashboard('month', null);
   if (dashboard('month') ->> 'by_branch') is not null then raise exception 'branch admin must not get other branches'; end if;
   raise notice 'ok: branch admin gets no branch comparison';
+end $$;
+do $$ begin
+  perform branch_compare('month');
+  raise exception 'should not get here';
+exception when insufficient_privilege then raise notice 'ok: branch admin cannot compare branches';
 end $$;
 do $$ begin
   insert into invites (email, role, branch_id) values ('new.a@shop.test', 'staff', 'b0000000-0000-0000-0000-00000000000a');

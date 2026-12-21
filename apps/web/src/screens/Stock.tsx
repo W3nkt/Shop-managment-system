@@ -17,6 +17,9 @@ import { GadgetList, ReceiveGadgets, SellGadgets, StockKinds } from './Gadgets';
 import { IncomingActions, IncomingScreen } from './Incoming';
 
 const FILTERS: (DeviceStatus | 'all')[] = ['in_stock', 'reserved', 'out_for_delivery', 'intake', 'quarantine', 'returned', 'in_repair', 'all'];
+/** The Issues tile shows these three together. */
+const ISSUES: DeviceStatus[] = ['quarantine', 'returned', 'in_repair'];
+type Filter = DeviceStatus | 'all' | 'issues';
 type View = 'models' | 'phones';
 type Sort = 'most' | 'oldest' | 'name';
 
@@ -53,7 +56,7 @@ function StockList() {
   const { t, me, branch } = useApp();
   const money = seesMoney(me.role);
   const cost = seesCost(me.role);
-  const [status, setStatus] = useState<DeviceStatus | 'all'>('in_stock');
+  const [status, setStatus] = useState<Filter>('in_stock');
   const [query, setQuery] = useState('');
   const search = useDebounced(query.trim(), 300);
   const [view, setViewState] = useState<View>(() => (localStorage.getItem('stockView') as View) || 'models');
@@ -63,7 +66,12 @@ function StockList() {
   const [open, setOpen] = useState<Group | null>(null);
   const [showEmpty, setShowEmpty] = useState(false);
 
-  const list = useLoad(() => api.devices({ status: status === 'all' ? undefined : status, search: search || undefined, branch }), [status, search, branch]);
+  const list = useLoad(async () => {
+    const q = { search: search || undefined, branch };
+    if (status !== 'issues') return api.devices({ ...q, status: status === 'all' ? undefined : status });
+    const parts = await Promise.all(ISSUES.map((st) => api.devices({ ...q, status: st })));
+    return { devices: parts.flatMap((x) => x.devices) };
+  }, [status, search, branch]);
   const products = useLoad(() => api.products(), []);
   const summary = useLoad(() => api.dashboard('today', branch), [branch]);
   const productById = useMemo(() => new Map((products.data?.products ?? []).map((p) => [p.id, p])), [products.data]);
@@ -100,6 +108,7 @@ function StockList() {
     sort === 'name' ? a.product_name.localeCompare(b.product_name) : sort === 'oldest' ? b.days_in_stock - a.days_in_stock : 0), [devices, sort]);
 
   const c = summary.data?.counts;
+  const byStatus = c?.by_status;
   const onScan = (code: string) => {
     setScanning(false);
     setQuery(code);
@@ -118,7 +127,7 @@ function StockList() {
           foot={cost && summary.data?.stock_value != null ? <>{t('stockValue')} {formatKip(summary.data.stock_value, true)}</> : `${summary.data?.stock_units ?? '–'} ${t('phones')}`} />
         <Stat icon={Tag} tone="info" label={t('reserved')} value={c?.reserved ?? '–'} active={status === 'reserved'} onClick={() => setStatus('reserved')} />
         <Stat icon={Truck} tone="violet" label={t('delivering')} value={c?.delivering ?? '–'} active={status === 'out_for_delivery'} onClick={() => setStatus('out_for_delivery')} />
-        <Stat icon={TriangleExclamationPoint} tone="warn" label={t('issues')} value={c?.issues ?? '–'}
+        <Stat icon={TriangleExclamationPoint} tone="warn" label={t('issues')} value={c?.issues ?? '–'} active={status === 'issues'} onClick={() => setStatus('issues')}
           foot={`${t('st_quarantine')} · ${t('st_returned')} · ${t('st_in_repair')}`} />
       </div>
 
@@ -152,9 +161,11 @@ function StockList() {
       <div className="chips filter-chips" role="radiogroup" aria-label={t('status')}>
         {FILTERS.map((f) => {
           const Icon = f === 'all' ? SlidersHorizontal : STATUS_META[f].icon;
+          const n = !byStatus ? null : f === 'all' ? Object.values(byStatus).reduce((a, x) => a + (x ?? 0), 0) : byStatus[f] ?? 0;
           return (
             <button key={f} type="button" role="radio" aria-checked={f === status} className={f === status ? 'chip on' : 'chip'} onClick={() => setStatus(f)}>
               <Icon size={15} aria-hidden /> {f === 'all' ? t('allStatuses') : t(STATUS_META[f].label)}
+              {n != null && <span className="chip-count">{n}</span>}
             </button>
           );
         })}
@@ -193,7 +204,7 @@ function StockList() {
             <div className="row gap" style={{ alignItems: 'center' }}>
               <span className="model-art"><PhoneArt model={open.product?.model ?? open.name} colour={open.product?.colour ?? open.name} size={64} /></span>
               <div className="kv grow">
-                <div className="meta-item"><span>{t(status === 'all' ? 'phones' : STATUS_META[status].label)}</span><b className="hero-number" style={{ fontSize: 26 }}>{open.devices.length}</b></div>
+                <div className="meta-item"><span>{t(status === 'all' ? 'phones' : status === 'issues' ? 'issues' : STATUS_META[status].label)}</span><b className="hero-number" style={{ fontSize: 26 }}>{open.devices.length}</b></div>
                 <div className="meta-item"><span>{t('salePrice')}</span><b>{open.product?.sale_price != null ? formatKip(open.product.sale_price, true) : '–'}</b></div>
                 <div className="meta-item"><span>{t('floorPrice')}</span><b>{floorText(open)}</b></div>
                 {cost && <div className="meta-item"><span>{t('avgCost')}</span><b>{open.avgCost != null ? formatKip(open.avgCost, true) : '–'}</b></div>}

@@ -1,7 +1,7 @@
 // A small typed client for /api/v1. The web app uses it today; the mobile app
 // will import the same file, so both speak to the backend the same way.
 import type {
-  ActivityArea, ActivityPage, Availability, PriceRules, Bill, Branch, DayRange, BranchDetail, Person, Role, CodParcel, Courier, Dashboard, Device, DeviceSale, Gadget, GadgetMove,
+  ActivityArea, ActivityPage, Availability, PriceRules, Bill, Branch, BranchCompare, DayRange, BranchDetail, Person, Role, CodParcel, Courier, Dashboard, Device, DeviceSale, Gadget, GadgetMove,
   GadgetReceipt, GadgetSale, GadgetOnlineSale, ParcelPhoto, ParcelPhotoKind, ThbQuote, Me, NewGadget, NewProduct, NewPurchase, OnlineSale, OpenClaim, Period, Product, SaleRow, StoreSale,
   Supplier, WarrantyCheck, IncomingStock,
 } from './types';
@@ -43,6 +43,8 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     /** range: the days picked, for period 'custom'. */
     dashboard: (period: Period, branch?: string | null, range?: DayRange | null) =>
       call<Dashboard>(`/dashboard${qs({ period, branch, from: range?.from, to: range?.to })}`),
+    branchCompare: (period: Period, range?: DayRange | null) =>
+      call<BranchCompare>(`/branch-compare${qs({ period, from: range?.from, to: range?.to })}`),
     devices: (q: { status?: DeviceStatus; search?: string; branch?: string | null } = {}) =>
       call<{ devices: Device[] }>(`/devices${qs({ status: q.status, search: q.search, branch: q.branch })}`),
     device: (imei: string) =>

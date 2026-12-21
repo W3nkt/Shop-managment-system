@@ -1,6 +1,6 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRightLeft, Banknote, BatteryCharging, Bell, Cable, Camera, ClipboardList, Factory, Hash, Headphones, Info, LoaderCircle,
+  ArrowRightLeft, Banknote, BatteryCharging, ChevronUp, CircleCheck, Bell, Cable, Camera, ClipboardList, Factory, Hash, Headphones, Info, LoaderCircle,
   Minus, PackagePlus, PackageSearch, Pencil, PlugZap, Plus, Printer, Puzzle, Receipt, RectangleVertical, ScanBarcode,
   ScrollText, Search, Send, ShieldHalf, ShieldOff, ShoppingCart, Smartphone, Sticker, Store, Tag, Trash, TriangleExclamationPoint, Truck, Undo2,
   X, type LucideIcon,
@@ -22,11 +22,12 @@ import { Select, type SelectOption } from '../components/Select';
 import { ScannerModal } from '../components/Scanner';
 import { PrintModal, type PrintDoc } from './Print';
 import { IncomingActions } from './Incoming';
-import { PayCurrency, payFields, thbDue, useThbQuote } from '../components/Baht';
+import { payFields, thbDue, ThbBox, useThbQuote } from '../components/Baht';
 import { GadgetPhotoButton, ParcelPhotos, Photo } from '../components/Photos';
+import { usePhotoUrl } from '../lib/photos';
 import {
-  AddressFields, BLANK_SHIP, BuyerFields, buyerIn, CourierPicker, ModeCards, payFor, payOptions, rememberCourier, shipErrors, shipPayload,
-  useCouriers, type SellMode, type ShipErrorKey, type ShipTo,
+  AddressFields, BLANK_SHIP, BuyerFields, buyerIn, CourierPicker, rememberCourier, shipErrors, shipPayload,
+  useCouriers, type ShipErrorKey, type ShipTo,
 } from '../components/Shipping';
 
 // Gadgets: screen protectors, cases, chargers, cables, earphones, power banks…
@@ -117,7 +118,7 @@ export function GadgetList() {
       <PageHeader title={t('stock')} subtitle={t('gadgetsSubtitle')}
         actions={(
           <>
-            <button className="btn" onClick={() => navigate('stock', 'gadget-sell')}><ShoppingCart size={18} aria-hidden /> {t('sellGadgets')}</button>
+            <button className="btn primary" onClick={() => openGadgetSale()}><ShoppingCart size={18} aria-hidden /> {t('sellGadgets')}</button>
             {admin && <IncomingActions gadgets />}
           </>
         )} />
@@ -266,9 +267,14 @@ function GadgetModal({ g, onClose, onChanged, onEdit }: {
           {g.by_branch.length > 1 && (
             <div className="branch-split">{g.by_branch.map((b) => <Badge key={b.branch_id} icon={Store}>{b.branch_name} · {b.qty}</Badge>)}</div>
           )}
+          {(g.qty > 0 || admin) && (
+            <div className="row gap-s wrap">
+              {g.qty > 0 && <button type="button" className="btn primary" onClick={() => openGadgetSale(g.id)}><ShoppingCart size={17} /> {t('sell')}</button>}
+              {admin && <button type="button" className="btn" onClick={() => onEdit(g)}><Pencil size={17} /> {t('editGadget')}</button>}
+            </div>
+          )}
           {admin && (
             <>
-              <button type="button" className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => onEdit(g)}><Pencil size={17} /> {t('editGadget')}</button>
               <details className="price-box">
                 <summary><ClipboardList size={16} aria-hidden /> {t('gCount')}<span className="muted small">{t('gCountHint')}</span></summary>
                 <CountForm key={`${g.id}-${n}`} g={g} onDone={changed} />
@@ -723,7 +729,8 @@ export function GadgetCart({ branchId, lines, onChange }: { branchId: string | n
   const remove = (i: number) => onChange(lines.filter((_, j) => j !== i));
   const add = (g: Gadget) => {
     const i = lines.findIndex((l) => l.gadget.id === g.id);
-    if (i >= 0) set(i, { qty: Math.min(lines[i].qty + 1, Math.max(g.qty, 1)) });
+    if (i >= 0 && lines[i].qty >= g.qty) toast(`${t('gOnlyLeft').replace('{n}', String(g.qty))} · ${g.full_name}`, 'danger');
+    else if (i >= 0) set(i, { qty: lines[i].qty + 1 });
     else onChange([...lines, { gadget: g, qty: 1, price: kipText(g.sale_price ?? 0) }]);
   };
 
@@ -781,81 +788,236 @@ function GadgetPicker({ open, gadgets, loading, lines, onAdd, onClose }: {
   open: boolean; gadgets: Gadget[]; loading: boolean; lines: CartLine[]; onAdd: (g: Gadget) => void; onClose: () => void;
 }) {
   const { t } = useApp();
-  const [q, setQ] = useState('');
-  const [cat, setCat] = useState<GadgetCategory | 'all'>('all');
-  const s = q.trim().toLowerCase();
-  const shown = gadgets.filter((g) => (cat === 'all' || g.category === cat) && (!s || g.full_name.toLowerCase().includes(s) || g.barcode === q.trim()));
-  const cats = GADGET_CATEGORIES.filter((c) => gadgets.some((g) => g.category === c));
   const inCart = (id: string) => lines.find((l) => l.gadget.id === id)?.qty ?? 0;
   return (
-    <Modal open={open} onClose={onClose} title={t('addGadget')} icon={ShoppingCart}
+    <Modal open={open} onClose={onClose} title={t('addGadget')} icon={ShoppingCart} size="lg"
       footer={<button type="button" className="btn primary grow" onClick={onClose}>{t('done')}{lines.length ? ` · ${cartUnits(lines)}` : ''}</button>}>
-      <div className="control searchbar with-icon">
-        <Search className="control-icon" size={18} aria-hidden />
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('gSearch')} aria-label={t('gSearch')} autoComplete="off" />
-      </div>
-      {cats.length > 1 && (
-        <div className="chips" role="radiogroup" aria-label={t('gCategory')}>
-          {(['all', ...cats] as const).map((c) => (
-            <button key={c} type="button" role="radio" aria-checked={cat === c} className={cat === c ? 'chip on' : 'chip'} onClick={() => setCat(c)}>
-              {c === 'all' ? t('gAll') : t(CATEGORY[c].label)}
-            </button>
-          ))}
-        </div>
-      )}
-      {loading ? <Skeleton rows={3} height={52} /> : !shown.length ? <EmptyState icon={PackageSearch} title={gadgets.length ? t('noMatch') : t('gNone')} /> : (
-        <ul className="list pick-list">
-          {shown.map((g) => {
-            const n = inCart(g.id);
-            return (
-              <li key={g.id}>
-                <button type="button" className="pick-row" disabled={g.qty - n < 1} onClick={() => onAdd(g)}>
-                  <GadgetIcon category={g.category} size={36} />
-                  <span className="grow" style={{ minWidth: 0 }}>
-                    <b className="d-block ellipsis">{g.full_name}</b>
-                    <span className="small muted">{g.qty > 0 ? `${g.qty} ${t('gInBranch')}` : t('outOfStock')}</span>
-                  </span>
-                  <span className="tnum small">{money(g.sale_price)}</span>
-                  {n > 0 ? <Badge tone="accent">× {n}</Badge> : <Plus size={18} className="muted" aria-hidden />}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+      <GadgetTiles gadgets={gadgets} loading={loading} count={inCart} onAdd={onAdd} />
     </Modal>
   );
 }
 
-// ---------------------------------------------------------------- sell gadgets alone: in the shop or online
+// ---------------------------------------------------------------- gadgets as tiles to tap
+function useMedia(query: string) {
+  const [match, setMatch] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatch(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [query]);
+  return match;
+}
+
+function TilePhoto({ path, category }: { path: string; category: GadgetCategory }) {
+  const { url, failed } = usePhotoUrl('gadget-photos', path);
+  if (failed) return <GadgetIcon category={category} size={48} />;
+  return url ? <img className="g-tile-photo" src={url} alt="" loading="lazy" /> : <span className="g-tile-photo skeleton" />;
+}
+
+/** One gadget to tap: its photo or icon, its price and how many are left. `n`: how many are on the bill. */
+function GadgetTile({ g, n, onAdd }: { g: Gadget; n: number; onAdd: (g: Gadget) => void }) {
+  const { t } = useApp();
+  const out = g.qty < 1;
+  return (
+    <button type="button" className={`g-tile${n ? ' is-on' : ''}`} disabled={out} onClick={() => onAdd(g)}
+      aria-label={`${g.full_name}, ${priceOf(g)}${n ? `, × ${n}` : ''}`}>
+      <span className="g-tile-top">
+        {g.photo_path ? <TilePhoto path={g.photo_path} category={g.category} /> : <GadgetIcon category={g.category} size={48} />}
+        {n > 0 && <span className="g-tile-n tnum">× {n}</span>}
+      </span>
+      <span className="g-tile-name">{g.full_name}</span>
+      <span className="g-tile-foot">
+        <b className="tnum">{priceOf(g)}</b>
+        <span className={out ? 't-danger' : isLow(g) ? 't-warn' : 'muted'}>{out ? t('outOfStock') : t('gNLeft').replace('{n}', String(g.qty))}</span>
+      </span>
+    </button>
+  );
+}
+const priceOf = (g: Gadget) => (g.sale_price != null ? formatKip(g.sale_price) : '–');
+
+/** Search, the categories and every gadget as a tile: a tap adds one. Out of stock ones last. */
+function GadgetTiles({ gadgets, loading, count, onAdd, onScan }: {
+  gadgets: Gadget[]; loading: boolean; count: (id: string) => number; onAdd: (g: Gadget) => void; onScan?: () => void;
+}) {
+  const { t } = useApp();
+  const [q, setQ] = useState('');
+  const [cat, setCat] = useState<GadgetCategory | 'all'>('all');
+  const s = q.trim().toLowerCase();
+  const found = s ? gadgets.filter((g) => g.full_name.toLowerCase().includes(s) || g.barcode === q.trim()) : gadgets;
+  const shown = found.filter((g) => cat === 'all' || g.category === cat).sort((a, b) => Number(b.qty > 0) - Number(a.qty > 0));
+  const cats = GADGET_CATEGORIES.filter((c) => gadgets.some((g) => g.category === c));
+  return (
+    <div className="g-tiles-wrap">
+      <div className="row gap-s">
+        <div className="control searchbar with-icon with-trailing grow">
+          <Search className="control-icon" size={18} aria-hidden />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('gSearch')} aria-label={t('gSearch')} autoComplete="off" />
+          {q && (
+            <div className="control-trailing">
+              <button type="button" className="icon-btn sm" onClick={() => setQ('')} aria-label={t('clearSearch')}><X size={18} /></button>
+            </div>
+          )}
+        </div>
+        {onScan && (
+          <button type="button" className="btn soft" onClick={onScan} aria-label={t('scanGadgets')} title={t('scanGadgets')}>
+            <ScanBarcode size={18} aria-hidden /> <span className="hide-sm">{t('scan')}</span>
+          </button>
+        )}
+      </div>
+      {cats.length > 1 && (
+        <div className="chips filter-chips" role="radiogroup" aria-label={t('gCategory')}>
+          {(['all', ...cats] as const).map((c) => (
+            <button key={c} type="button" role="radio" aria-checked={cat === c} className={cat === c ? 'chip on' : 'chip'} onClick={() => setCat(c)}>
+              {c === 'all' ? t('gAll') : t(CATEGORY[c].label)}
+              <span className="chip-count">{c === 'all' ? gadgets.length : gadgets.filter((g) => g.category === c).length}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {loading ? <Skeleton rows={2} height={150} /> : !shown.length ? (
+        <div className="card"><EmptyState icon={PackageSearch} title={gadgets.length ? t('noMatch') : t('gNone')} /></div>
+      ) : (
+        <div className="g-tiles">{shown.map((g) => <GadgetTile key={g.id} g={g} n={count(g.id)} onAdd={onAdd} />)}</div>
+      )}
+    </div>
+  );
+}
+
+/** A gadget on the bill: − and + (− at one takes it off), and its price, which a tap opens to change. */
+function BillLine({ l, admin, onChange, onRemove }: {
+  l: CartLine; admin: boolean; onChange: (p: Partial<CartLine>) => void; onRemove: () => void;
+}) {
+  const { t } = useApp();
+  const [editing, setEditing] = useState(false);
+  const price = digits(l.price);
+  const below = !admin && l.gadget.floor_price != null && price < l.gadget.floor_price;
+  const over = l.qty > l.gadget.qty;
+  return (
+    <li className="bill-line">
+      <div className="bill-line-top">
+        <b className="grow">{l.gadget.full_name}</b>
+        <b className="tnum nowrap">{price === 0 ? t('free') : formatKip(l.qty * price)}</b>
+      </div>
+      <div className="bill-line-tools">
+        <div className="stepper" role="group" aria-label={`${t('qty')} · ${l.gadget.full_name}`}>
+          <button type="button" className="icon-btn" aria-label={l.qty > 1 ? t('less') : t('remove')}
+            onClick={() => (l.qty > 1 ? onChange({ qty: l.qty - 1 }) : onRemove())}>
+            {l.qty > 1 ? <Minus size={16} /> : <Trash size={15} />}
+          </button>
+          <span className="tnum">{l.qty}</span>
+          <button type="button" className="icon-btn" aria-label={t('oneMore')} disabled={l.qty >= l.gadget.qty} onClick={() => onChange({ qty: l.qty + 1 })}>
+            <Plus size={16} />
+          </button>
+        </div>
+        {editing ? (
+          <div className="control bill-price">
+            <input autoFocus inputMode="numeric" aria-label={`${t('priceShort')} · ${l.gadget.full_name}`} value={l.price}
+              onChange={(e) => onChange({ price: reformat(e.target.value) })} onBlur={() => setEditing(false)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setEditing(false); } }} />
+          </div>
+        ) : (
+          <button type="button" className="bill-each" onClick={() => setEditing(true)} title={t('changePrice')} aria-label={`${t('changePrice')} · ${l.gadget.full_name}`}>
+            {t('eachPrice').replace('{p}', price === 0 ? t('free') : formatKip(price))} <Pencil size={13} aria-hidden />
+          </button>
+        )}
+      </div>
+      {over && <span className="small t-danger">{t('gOnlyLeft').replace('{n}', String(l.gadget.qty))}</span>}
+      {below && <span className="small t-danger">{t('floorPrice')}: {formatKip(l.gadget.floor_price!)}</span>}
+    </li>
+  );
+}
+
+// ---------------------------------------------------------------- the gadget counter
+type Pay = 'cash' | 'transfer' | 'baht' | 'cod';
+const SELL_BRANCH = 'sellBranch'; // the owner's branch at the counter, kept for next time
+const SELL_FIRST = 'sellFirst'; // a gadget to start the bill with
+
+/** Opens the gadget counter, with this gadget already on the bill when given. */
+export function openGadgetSale(gadgetId?: string) {
+  if (gadgetId) sessionStorage.setItem(SELL_FIRST, gadgetId);
+  navigate('stock', 'gadget-sell');
+}
+
 /**
- * Gadgets on their own bill, like a phone: in the shop (cash or transfer) or
- * online by courier (transfer first, or COD). Kip or baht, except COD (kip).
- * Right after an online sale the label prints and the parcel's photos can be taken.
+ * Gadgets on their own bill, like a shop counter: every gadget is a tile, a tap
+ * puts one on the bill, and the bill (beside it, or a bar to open on a phone)
+ * sells it. In the shop: cash, transfer or baht. "Send by courier" opens the
+ * parcel's fields: transfer first or COD (kip), or baht paid first. After a sale
+ * the bill clears for the next buyer; a receipt prints when asked, a parcel's
+ * label at once.
  */
 export function SellGadgets() {
   const { t, me, branch, lang } = useApp();
   const admin = seesMoney(me.role);
-  const [at, setAt] = useState(branch ?? me.branch_id ?? '');
+  const wide = useMedia('(min-width: 1200px)');
+  const [at, setAtState] = useState(() => {
+    const saved = localStorage.getItem(SELL_BRANCH);
+    return branch ?? me.branch_id ?? (saved && me.branches.some((b) => b.id === saved) ? saved : '');
+  });
   const [lines, setLines] = useState<CartLine[]>([]);
-  const [mode, setMode] = useState<SellMode>('store');
-  const [payment, setPayment] = useState<PaymentType>('cash');
-  const [currency, setCurrency] = useState<Currency>('LAK');
+  const linesNow = useRef(lines);
+  linesNow.current = lines;
+  const [courierOn, setCourierOn] = useState(false);
+  const [pay, setPay] = useState<Pay>('cash');
+  const [bahtBy, setBahtBy] = useState<'cash' | 'transfer'>('cash');
+  const [buyer, setBuyer] = useState(false);
   const [ship, setShip] = useState<ShipTo>(BLANK_SHIP);
   const [tried, setTried] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [last, setLast] = useState<Bill | null>(null);
   const [printing, setPrinting] = useState<PrintDoc | null>(null);
-  const [round, setRound] = useState(0);
+  const [billOpen, setBillOpen] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const thb = useThbQuote();
-  const online = mode === 'online';
+  const stock = useLoad(() => (at ? api.gadgets({ branch: at }) : Promise.resolve({ gadgets: [] as Gadget[] })), [at]);
+  const gadgets = useMemo(() => (stock.data?.gadgets ?? []).filter((g) => g.active || g.qty > 0), [stock.data]);
+  const online = courierOn;
+  const payment: PaymentType = online ? (pay === 'cod' ? 'cod' : 'transfer') : pay === 'baht' ? bahtBy : pay === 'transfer' ? 'transfer' : 'cash';
+  const cur: Currency = pay === 'baht' ? 'THB' : 'LAK';
   const total = cartTotal(lines);
-  const cur: Currency = payment === 'cod' ? 'LAK' : currency;
+  const units = cartUnits(lines);
   const due = thbDue(cur, thb.quote, total);
   const { couriers, loaded, courier } = useCouriers(ship, setShip);
   const errors = shipErrors(ship, online, courier, t);
   const show = (k: ShipErrorKey) => (tried ? errors[k] : null);
+
+  const setAt = (id: string) => { localStorage.setItem(SELL_BRANCH, id); setAtState(id); setLines([]); };
+  const count = (id: string) => lines.find((l) => l.gadget.id === id)?.qty ?? 0;
+  const add = (g: Gadget) => {
+    const now = linesNow.current;
+    const i = now.findIndex((l) => l.gadget.id === g.id);
+    if (i >= 0 && now[i].qty >= g.qty) { toast(`${t('gOnlyLeft').replace('{n}', String(g.qty))} · ${g.full_name}`, 'danger'); return; }
+    const next = i < 0 ? [...now, { gadget: g, qty: 1, price: kipText(g.sale_price ?? 0) }] : now.map((l, j) => (j === i ? { ...l, qty: l.qty + 1 } : l));
+    linesNow.current = next;
+    setLines(next);
+    setLast(null);
+  };
+  const setLine = (i: number, p: Partial<CartLine>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...p } : l)));
+  const removeLine = (i: number) => setLines(lines.filter((_, j) => j !== i));
+  const setCourier = (on: boolean) => {
+    setCourierOn(on);
+    setPay((p) => (on ? (p === 'cash' ? 'cod' : p) : (p === 'cod' ? 'cash' : p)));
+    setBuyer(false);
+  };
+  const onCode = (code: string) => {
+    const g = gadgets.find((x) => x.barcode === code.trim());
+    if (!g) toast(`${t('gNoBarcode')}: ${code}`, 'danger');
+    else if (g.qty < 1) toast(`${t('outOfStock')}: ${g.full_name}`, 'danger');
+    else add(g);
+  };
+
+  // Opened from a gadget's "Sell": put it on the bill once the branch's stock is in.
+  useEffect(() => {
+    // Wait for a branch: the owner may have to pick one first.
+    const id = at && stock.data ? sessionStorage.getItem(SELL_FIRST) : null;
+    if (!id || !stock.data) return;
+    sessionStorage.removeItem(SELL_FIRST);
+    const g = stock.data.gadgets.find((x) => x.id === id);
+    if (g && g.qty > 0) setLines([{ gadget: g, qty: 1, price: kipText(g.sale_price ?? 0) }]);
+    else if (g) toast(`${t('outOfStock')}: ${g.full_name}`, 'danger');
+  }, [stock.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async () => {
     setErr(null);
@@ -865,107 +1027,152 @@ export function SellGadgets() {
     if (Object.values(errors).some(Boolean)) return setErr(t('fixFields'));
     const problem = cartProblem(lines, admin, t);
     if (problem) return setErr(problem);
-    const pay = payFields(cur, thb.quote);
-    if (!pay) return setErr(t('thbNoRate'));
+    const pf = payFields(cur, thb.quote);
+    if (!pf) return setErr(t('thbNoRate'));
     setBusy(true);
     try {
       const r = online
         ? await api.sellGadgetsOnline({
-          branch_id: at, payment: payment === 'cod' ? 'cod' : 'transfer', lines: cartLinesIn(lines), ...shipPayload(ship), ...pay,
+          branch_id: at, payment: payment === 'cod' ? 'cod' : 'transfer', lines: cartLinesIn(lines), ...shipPayload(ship), ...pf,
         })
         : await api.sellGadgets({
-          branch_id: at, payment: payment === 'transfer' ? 'transfer' : 'cash', lines: cartLinesIn(lines), customer: buyerIn(ship), ...pay,
+          branch_id: at, payment: payment === 'transfer' ? 'transfer' : 'cash', lines: cartLinesIn(lines), customer: buyerIn(ship), ...pf,
         });
       if (online) rememberCourier(courier!.id);
-      toast(online ? `${t('sendWith')} ${courier!.name} ✓` : `${t('soldDone')} ✓`);
       setLines([]);
       setShip({ ...BLANK_SHIP, courierId: ship.courierId });
       setTried(false);
-      setRound((n) => n + 1);
-      if (r.bill) { setLast(r.bill); setPrinting(r.bill.delivery_id ? 'label' : 'receipt'); }
+      setBuyer(false);
+      setBillOpen(false);
+      stock.reload();
+      if (r.bill) {
+        setLast(r.bill);
+        if (r.bill.delivery_id) setPrinting('label'); // a parcel needs its label now; a receipt prints when asked
+      } else toast(`${t('soldDone')} ✓`);
+      if (!wide) window.scrollTo(0, 0);
     } catch (x) {
       setErr((x as Error).message);
       if (cur === 'THB') thb.reload(); // the rate may have moved: show the new amount
     } finally { setBusy(false); }
   };
 
+  const pickBranch = me.role === 'super_admin' && !branch ? (
+    <Select box icon={Store} value={at} onChange={setAt} placeholder={t('pickBranch')} label={t('branch')} aria-label={t('branch')}
+      options={me.branches.map((b) => ({ value: b.id, label: b.name }))} />
+  ) : null;
+
+  const strip = last && (
+    <div className="sold-strip" role="status">
+      <div className="row gap-s">
+        {last.delivery_id ? <Truck size={20} aria-hidden /> : <CircleCheck size={20} aria-hidden />}
+        <b className="grow">{last.delivery_id ? `${t('sendWith')} ${last.courier ?? ''}` : t('soldDone')} · {t('billNo')} {padBill(last.bill_no)}</b>
+        <button type="button" className="icon-btn sm" onClick={() => setLast(null)} aria-label={t('close')}><X size={18} /></button>
+      </div>
+      <span className="small">{formatKip(last.total)} · {dateTime(last.created_at, lang)}</span>
+      <div className="row gap-s wrap">
+        <button type="button" className="btn sm" onClick={() => setPrinting('receipt')}><Receipt size={16} /> {t('printReceipt')}</button>
+        {last.delivery_id && <button type="button" className="btn sm" onClick={() => setPrinting('label')}><Sticker size={16} /> {t('printLabel')}</button>}
+      </div>
+      {last.delivery_id && (
+        <>
+          <p className="field-hint row gap-xs"><Camera size={13} aria-hidden /> {t('parcelPhotosHint')}</p>
+          <ParcelPhotos deliveryId={last.delivery_id} photos={last.delivery_photos ?? []} />
+        </>
+      )}
+    </div>
+  );
+
+  const payChoices: { id: Pay; label: string }[] = online
+    ? [{ id: 'transfer', label: t('payTransfer') }, { id: 'cod', label: t('payCod') }, { id: 'baht', label: t('payBaht') }]
+    : [{ id: 'cash', label: t('cash') }, { id: 'transfer', label: t('payTransfer') }, { id: 'baht', label: t('payBaht') }];
+
+  const form = (
+    <form className="bill" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      {lines.length === 0 ? (
+        <p className="bill-empty">{at ? t('tapToAdd') : t('pickBranch')}</p>
+      ) : (
+        <ul className="bill-lines">
+          {lines.map((l, i) => <BillLine key={l.gadget.id} l={l} admin={admin} onChange={(p) => setLine(i, p)} onRemove={() => removeLine(i)} />)}
+        </ul>
+      )}
+      <div className="bill-total"><span>{t('total')}</span><b className="tnum">{formatKip(total)}</b></div>
+      <div className="pay-big" role="radiogroup" aria-label={t('payment')}>
+        {payChoices.map((p) => (
+          <button key={p.id} type="button" role="radio" aria-checked={pay === p.id} className={pay === p.id ? 'on' : undefined} onClick={() => setPay(p.id)}>{p.label}</button>
+        ))}
+      </div>
+      {online && <p className="field-hint row gap-xs"><Info size={13} aria-hidden /> {pay === 'cod' ? `${t('codCollects')} · ${t('codKipOnly')}` : t('paidFirst')}</p>}
+      {pay === 'baht' && (
+        <>
+          {!online && (
+            <Segmented label={t('payment')} value={bahtBy} onChange={setBahtBy} className="block"
+              options={[{ id: 'cash', label: t('cash') }, { id: 'transfer', label: t('payTransfer') }]} />
+          )}
+          <ThbBox quote={thb.quote} totalKip={total} />
+        </>
+      )}
+      {!online && (
+        <button type="button" className="link-btn" onClick={() => setBuyer(!buyer)} aria-expanded={buyer}>{buyer ? t('hideBuyer') : t('addBuyerPhone')}</button>
+      )}
+      {!online && buyer && <BuyerFields ship={ship} onChange={setShip} online={false} show={show} />}
+      <Switch checked={online} onChange={setCourier} label={t('sendByCourier')} hint={online ? t('labelAfter') : undefined} />
+      {online && (
+        <>
+          <CourierPicker couriers={couriers} loaded={loaded} value={ship.courierId} onChange={(id) => setShip({ ...ship, courierId: id })} error={show('courier')} />
+          <BuyerFields ship={ship} onChange={setShip} online show={show} />
+          <AddressFields ship={ship} onChange={setShip} show={show} />
+        </>
+      )}
+      {err && <Alert>{err}</Alert>}
+      <button type="submit" className="btn primary lg block" disabled={busy || !lines.length}>
+        {busy ? <LoaderCircle className="spin" size={18} /> : online ? <Send size={18} /> : <ShoppingCart size={18} />}
+        <span className="ellipsis">
+          {!lines.length ? t('addGadgetFirst')
+            : `${online ? `${t('sendWith')} ${courier?.name ?? t('courier')}` : t('sell')} · ${due != null ? formatThb(due) : formatKip(total)}`}
+        </span>
+      </button>
+      <p className="field-hint row gap-xs"><ShieldOff size={13} aria-hidden /> {t('gNoWarranty')}</p>
+    </form>
+  );
+
   return (
     <>
-      <SubHeader title={t('sellGadgets')} subtitle={t('sellGadgetsHint')} onBack={() => navigate('stock', 'gadgets')} />
-      <form className="grid-main" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-        <div className="stack">
-          {last && (
-            <section className="card last-sale">
-              <CardHead icon={last.delivery_id ? Truck : Receipt} tone="success"
-                title={`${t('billNo')} ${padBill(last.bill_no)} · ${formatKip(last.total, true)}`}
-                subtitle={`${last.courier ? `${t('sendWith')} ${last.courier}` : t('soldDone')} · ${dateTime(last.created_at, lang)}`}
-                actions={<button type="button" className="icon-btn" onClick={() => setLast(null)} aria-label={t('close')}><X size={18} /></button>} />
-              {last.delivery_id && (
-                <>
-                  <p className="field-hint row gap-xs"><Camera size={13} aria-hidden /> {t('parcelPhotosHint')}</p>
-                  <ParcelPhotos deliveryId={last.delivery_id} photos={last.delivery_photos ?? []} />
-                </>
-              )}
-              <div className="row gap-s wrap">
-                <button type="button" className="btn sm" onClick={() => setPrinting('receipt')}><Receipt size={16} /> {t('printReceipt')}</button>
-                {last.delivery_id && <button type="button" className="btn sm" onClick={() => setPrinting('label')}><Sticker size={16} /> {t('printLabel')}</button>}
-              </div>
-            </section>
+      <SubHeader title={t('sellGadgets')} subtitle={t('tapToAddMore')} onBack={() => navigate('stock', 'gadgets')} />
+      <div className="counter">
+        <div className="counter-items">
+          {!wide && strip}
+          {!wide && pickBranch}
+          {stock.error && <Alert>{stock.error}</Alert>}
+          {at ? (
+            <GadgetTiles gadgets={gadgets} loading={!stock.data && !stock.error} count={count} onAdd={add} onScan={() => setScanning(true)} />
+          ) : (
+            <div className="card"><EmptyState icon={Store} title={t('pickBranch')} /></div>
           )}
-          <section className="card">
-            <CardHead icon={ShoppingCart} title={t('cart')} subtitle={lines.length ? `${cartUnits(lines)} ${t('pcs')}` : undefined} />
-            {me.role === 'super_admin' && !branch && (
-              <Field label={t('branch')} icon={Store}>
-                <Select value={at} onChange={(v) => { setAt(v); setLines([]); }} placeholder={t('pickBranch')} label={t('branch')}
-                  options={me.branches.map((b) => ({ value: b.id, label: b.name }))} />
-              </Field>
-            )}
-            {!lines.length && <p className="muted small">{at ? t('cartEmpty') : t('pickBranch')}</p>}
-            <GadgetCart key={`${at}-${round}`} branchId={at || null} lines={lines} onChange={setLines} />
-          </section>
-          <section className="card">
-            <ModeCards mode={mode} onPick={(m) => { setMode(m); setPayment(payFor(m, payment)); }} />
-            <div className="field">
-              <span className="field-label">{t('payment')}</span>
-              <Segmented label={t('payment')} value={payment} onChange={setPayment} className="block pay-seg" options={payOptions(online, t)} />
-              {online && (
-                <p className="field-hint row gap-xs"><Info size={13} aria-hidden /> {payment === 'cod' ? `${t('codCollects')} · ${t('codKipOnly')}` : t('paidFirst')}</p>
-              )}
-            </div>
-            {payment !== 'cod' && <PayCurrency value={currency} onChange={setCurrency} quote={thb.quote} totalKip={total} />}
-            {online && <CourierPicker couriers={couriers} loaded={loaded} value={ship.courierId} onChange={(id) => setShip({ ...ship, courierId: id })} error={show('courier')} />}
-            <BuyerFields ship={ship} onChange={setShip} online={online} show={show} />
-            {online && <AddressFields ship={ship} onChange={setShip} show={show} />}
-          </section>
         </div>
-        <aside className="card summary">
-          <CardHead icon={Receipt} title={t('summary')} />
-          {lines.length > 0 && (
-            <ul className="summary-lines">
-              {lines.map((l) => (
-                <li key={l.gadget.id}><span className="grow ellipsis">{l.gadget.full_name}</span><b className="tnum">× {l.qty}</b></li>
-              ))}
-            </ul>
-          )}
-          <div>
-            {online && courier && <div className="summary-row"><span className="muted">{t('courier')}</span><b>{courier.name}</b></div>}
-            {online && ship.province && ship.district && (
-              <div className="summary-row"><span className="muted">{t('deliverTo')}</span><b className="ellipsis">{placeLabel(ship.province, ship.district, lang)}</b></div>
-            )}
-            {online && payment === 'cod' && total > 0 && <div className="summary-row"><span className="muted">{t('payCod')}</span><b>{formatKip(total)}</b></div>}
-            <div className="summary-row summary-total"><span>{t('total')}</span><b className="accent">{formatKip(total)}</b></div>
-            {due != null && <div className="summary-row summary-thb"><span>{t('buyerPaysThb')}</span><b>{formatThb(due)}</b></div>}
-          </div>
-          <p className="field-hint row gap-xs"><ShieldOff size={13} aria-hidden /> {t('gNoWarranty')}</p>
-          {err && <Alert>{err}</Alert>}
-          <button className="btn primary lg block" disabled={busy || !lines.length}>
-            {busy ? <LoaderCircle className="spin" size={18} /> : online ? <Send size={18} /> : <ShoppingCart size={18} />}
-            <span className="ellipsis">
-              {online ? `${t('sendWith')} ${courier?.name ?? t('courier')}` : t('sell')}{total ? ` · ${due != null ? formatThb(due) : formatKip(total)}` : ''}
-            </span>
-          </button>
-        </aside>
-      </form>
+        {wide && (
+          <aside className="card counter-bill" aria-label={t('bill')}>
+            {strip}
+            <div className="row between gap-s">
+              <h2 className="bill-title">{t('bill')}{units ? <span className="muted"> · {units} {t('pcs')}</span> : null}</h2>
+              {pickBranch}
+            </div>
+            {form}
+          </aside>
+        )}
+      </div>
+      {!wide && lines.length > 0 && !billOpen && (
+        <button type="button" className="counter-bar" onClick={() => setBillOpen(true)} aria-label={t('openBill')}>
+          <ShoppingCart size={20} aria-hidden />
+          <b className="grow">{units} {t('pcs')} · {due != null ? formatThb(due) : formatKip(total)}</b>
+          <span>{t('bill')} <ChevronUp size={16} aria-hidden /></span>
+        </button>
+      )}
+      {!wide && (
+        <Modal open={billOpen} onClose={() => setBillOpen(false)} title={t('bill')} subtitle={units ? `${units} ${t('pcs')}` : undefined} icon={Receipt}>
+          {form}
+        </Modal>
+      )}
+      <ScannerModal open={scanning} accept="any" continuous title={t('scanGadgets')} onClose={() => setScanning(false)} onCode={onCode} />
       {last && printing && <PrintModal open onClose={() => setPrinting(null)} sale={last} start={printing} />}
     </>
   );

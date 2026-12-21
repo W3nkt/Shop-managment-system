@@ -1,17 +1,19 @@
 import { useState } from 'react';
 import {
-  Banknote, CalendarRange, ChartColumn, ChevronLeft, ChevronRight, ChartPie, CircleCheck, Clock, Layers, PackageCheck, PackageX, Percent, ReceiptText, Smartphone, Store, Table2, Tag,
-  TrendingUp, Truck, TriangleExclamationPoint, Undo2, Wallet,
+  Banknote, CalendarRange, ChartColumn, ChevronRight, CircleCheck, LayoutDashboard, CircleDollarSign, PackageCheck, PackageX, ReceiptText, Smartphone, Store, Table2,
+  TrendingUp, Trophy, Truck, TriangleExclamationPoint, Undo2, Wallet, Warehouse,
 } from 'lucide-react';
-import { formatKip, formatThb, placeLabel, seesCost, seesMoney, type Dashboard, type DayRange, type Period, type SaleRow, type SaleState } from '@stock/shared';
+import { formatKip, formatThb, placeLabel, seesCost, seesMoney, type Dashboard, type DayRange, type Period, type SaleRow, type SaleState, type TextKey } from '@stock/shared';
 import { api } from '../lib/supabase';
-import { dateTime, shortDate, useApp, useLoad, weekdayDate } from '../lib/app';
+import { dateTime, shortDate, useApp, useLoad } from '../lib/app';
 import { CourierLogo } from '../components/CourierLogo';
-import { PhoneArt } from '../components/PhoneArt';
+import { ColourDot, PhoneArt } from '../components/PhoneArt';
 import { GadgetIcon } from './Gadgets';
 import type { Tone } from '../lib/status';
 import { navigate } from '../lib/router';
-import { RangePicker, addDays, addMonths, dayOf, monthOf, monthRange, monthShort, monthTitle } from '../components/RangePicker';
+import { RangePicker, dayOf } from '../components/RangePicker';
+import { STEP, StepNav, pointLabel, stepRange, stepTitle } from '../components/PeriodStep';
+import { BranchCompare } from './BranchCompare';
 import { Alert, Badge, CardHead, Delta, EmptyState, PageHeader, Segmented, Skeleton, Stat } from '../components/ui';
 import { BarList, Donut, Legend, Sparkline, TrendChart, type Slice } from '../components/charts';
 
@@ -20,24 +22,37 @@ export function DashboardScreen() {
   const [period, setPeriod] = useState<Period>('month');
   const [range, setRange] = useState<DayRange>(() => ({ from: dayOf(new Date(), 'month'), to: dayOf(new Date()) }));
   const picked = period === 'custom' ? range : null;
-  const { data: d, error, loading } = useLoad(() => api.dashboard(period, branch, picked), [period, branch, picked?.from, picked?.to]);
   const money = seesMoney(me.role);
   const cost = seesCost(me.role);
+  // The owner, looking at every branch, can also put the branches side by side.
+  const canCompare = cost && !branch;
+  const [view, setView] = useState<'overview' | 'branches'>(() => (sessionStorage.getItem('dashView') === 'branches' ? 'branches' : 'overview'));
+  const showView = (v: 'overview' | 'branches') => { sessionStorage.setItem('dashView', v); setView(v); };
+  const compare = canCompare && view === 'branches';
+  const { data: d, error, loading } = useLoad(() => (compare ? Promise.resolve(null) : api.dashboard(period, branch, picked)),
+    [compare, period, branch, picked?.from, picked?.to]);
 
   return (
     <>
-      <PageHeader title={t('dashboard')} subtitle={t('dashboardSubtitle')}
+      <PageHeader title={t('dashboard')} subtitle={compare ? t('compareBranchesHint') : t('dashboardSubtitle')}
         actions={
-          <Segmented label={t('dashboard')} value={period} onChange={setPeriod} className="block period-seg"
-            options={[
-              { id: 'today', label: t('today') },
-              { id: '7d', label: t('d7') },
-              { id: 'month', label: t('month') },
-              { id: 'year', label: t('year') },
-              { id: 'custom', label: t('customPeriod'), icon: CalendarRange },
-            ]} />
+          <div className="dash-tools">
+            {canCompare && (
+              <Segmented label={t('dashboard')} value={view} onChange={showView} className="view-seg"
+                options={[{ id: 'overview', label: t('overviewTab'), icon: LayoutDashboard }, { id: 'branches', label: t('branchesTab'), icon: Store }]} />
+            )}
+            <Segmented label={t('dashboard')} value={period} onChange={setPeriod} className="block period-seg"
+              options={[
+                { id: 'today', label: t('today') },
+                { id: '7d', label: t('d7') },
+                { id: 'month', label: t('month') },
+                { id: 'year', label: t('year') },
+                { id: 'custom', label: t('customPeriod'), icon: CalendarRange },
+              ]} />
+          </div>
         } />
       {period === 'custom' && <RangePicker value={range} onChange={setRange} />}
+      {compare ? <BranchCompare key={period} period={period} range={picked} /> : <>
       {error && <Alert>{error}</Alert>}
       {!d ? (
         <>
@@ -47,88 +62,136 @@ export function DashboardScreen() {
       ) : (
         <div className="stack" style={{ opacity: loading ? 0.6 : 1, transition: 'opacity .2s' }}>
           <Kpis d={d} money={money} cost={cost} />
-          <div className="grid-main eq">
-            {money ? <ProfitCard key={period} d={d} period={period} revenue={!cost} /> : <StockCard d={d} />}
-            {money ? <StockCard d={d} /> : <CodCard d={d} />}
+          <TrendCard key={period} d={d} period={period} show={cost ? 'profit' : money ? 'revenue' : 'units'} />
+          <div className="grid grid-3 eq">
+            <StockCard d={d} />
+            <CodCard d={d} />
+            <BestSellersCard d={d} />
           </div>
-          <div className="grid grid-2 eq">
-            {money && <CodCard d={d} />}
-            {d.by_branch && d.by_branch.length > 0 && <BranchesCard d={d} />}
-          </div>
+          {d.by_branch && d.by_branch.length > 1 && <BranchesCard d={d} onMore={canCompare ? () => showView('branches') : undefined} />}
           <SalesCard period={period} range={picked} />
         </div>
       )}
+      </>}
     </>
   );
 }
 
+/**
+ * Four tiles. The owner: revenue, profit, phones sold, late parcels. A branch
+ * admin has what the owner sent to confirm in place of profit; staff, no money.
+ */
 function Kpis({ d, money, cost }: { d: Dashboard; money: boolean; cost: boolean }) {
   const { t } = useApp();
-  const sold = <>{d.units_sold} {t('unitsSold')}{d.gadgets_sold ? ` + ${d.gadgets_sold} ${t('gadgetsShort')}` : ''}{d.returned_units ? <span className="t-warn"> · {d.returned_units} {t('returnedCount')}</span> : null}</>;
-  if (money && !cost) {
-    // A branch admin: revenue, not profit, and what the owner sent to confirm.
+  const extra = [
+    d.gadgets_sold ? `+ ${d.gadgets_sold} ${t('gadgetsShort')}` : '',
+    d.returned_units ? `${d.returned_units} ${t('returnedCount')}` : '',
+  ].filter(Boolean).join(' · ');
+  const series = d.daily_profit.length > 2;
+  const revenue = (
+    <Stat icon={TrendingUp} tone="accent" label={t('revenue')} value={formatKip(d.revenue ?? 0, true)}
+      foot={d.gadget_revenue ? `${t('gadgetsShort')} ${formatKip(d.gadget_revenue, true)}` : undefined}>
+      {series && <Sparkline values={d.daily_profit.map((x) => x.revenue ?? 0)} />}
+    </Stat>
+  );
+  const sold = (
+    <Stat icon={Smartphone} tone="info" label={t('soldTile')} value={d.units_sold} foot={extra || undefined}>
+      {!money && series && <Sparkline values={d.daily_profit.map((x) => x.units)} />}
+    </Stat>
+  );
+  const late = (
+    <Stat icon={TriangleExclamationPoint} tone={d.late_parcels ? 'danger' : 'neutral'} label={t('lateParcels')} value={d.late_parcels}
+      foot={d.late_parcels ? t('lateParcelsHint') : `${d.counts.waiting_cod} ${t('waitingCod')}`} onClick={() => navigate('cod')} />
+  );
+  if (cost) {
     return (
-      <div className="stats">
-        <Stat icon={Banknote} tone="info" label={t('revenue')} value={formatKip(d.revenue ?? 0, true)} foot={sold}>
-          {d.daily_profit.length > 2 && <Sparkline values={d.daily_profit.map((x) => x.revenue)} />}
-        </Stat>
-        <Stat icon={PackageCheck} tone="success" label={t('readyToSell')} value={d.counts.ready} onClick={() => navigate('stock')} />
-        <Stat icon={Layers} tone="accent" label={t('stockOnHand')} value={d.stock_units}
-          foot={d.gadget_stock_units ? `+ ${d.gadget_stock_units} ${t('gadgetsShort')}` : undefined} onClick={() => navigate('stock')} />
+      <div className="stats kpis">
+        {revenue}
+        <Stat icon={CircleDollarSign} tone="success" label={t('profit')} value={formatKip(d.gross_profit ?? 0, true)}
+          foot={<>
+            {d.margin_pct != null && <span>{t('margin')} {d.margin_pct}%</span>}
+            {d.fx_gain ? <span title={t('fxGainHint')}>· {t('fxGain')} + {formatKip(d.fx_gain, true)}</span> : null}
+            <Delta now={d.gross_profit ?? 0} before={d.prev_gross_profit} label={t('vsPrevious')} />
+          </>} />
+        {sold}
+        {late}
+      </div>
+    );
+  }
+  if (money) {
+    return (
+      <div className="stats kpis">
+        {revenue}
+        {sold}
+        {late}
         <Stat icon={Truck} tone={d.counts.incoming ? 'warn' : 'violet'} label={t('toConfirm')} value={d.counts.incoming}
           foot={t('incomingStock')} onClick={() => navigate('stock', 'incoming')} />
       </div>
     );
   }
-  if (!money) {
-    return (
-      <div className="stats">
-        <Stat icon={Smartphone} tone="accent" label={t('soldTile')} value={d.units_sold}
-          foot={d.returned_units || d.gadgets_sold ? (
-            <>{d.gadgets_sold ? `+ ${d.gadgets_sold} ${t('gadgetsShort')}` : ''}{d.returned_units && d.gadgets_sold ? ' · ' : ''}{d.returned_units ? `${d.returned_units} ${t('returnedCount')}` : ''}</>
-          ) : undefined} />
-        <Stat icon={PackageCheck} tone="success" label={t('readyToSell')} value={d.counts.ready} onClick={() => navigate('stock')} />
-        <Stat icon={Tag} tone="info" label={t('reserved')} value={d.counts.reserved} />
-        <Stat icon={Truck} tone="violet" label={t('delivering')} value={d.counts.delivering} onClick={() => navigate('cod')} />
-      </div>
-    );
-  }
   return (
-    <div className="stats">
-      <Stat icon={Banknote} tone="info" label={t('revenue')} value={formatKip(d.revenue ?? 0, true)}
-        foot={sold} />
-      <Stat icon={TrendingUp} tone="accent" label={t('grossProfit')} value={formatKip(d.gross_profit ?? 0, true)}
-        foot={<Delta now={d.gross_profit ?? 0} before={d.prev_gross_profit} label={t('vsPrevious')} />}>
-        {d.daily_profit.length > 2 && <Sparkline values={d.daily_profit.map((x) => x.profit ?? 0)} />}
-      </Stat>
-      <Stat icon={Percent} tone="violet" label={t('margin')} value={`${d.margin_pct ?? 0}%`}
-        foot={d.fx_gain ? <span title={t('fxGainHint')}>{t('fxGain')} + {formatKip(d.fx_gain, true)}</span> : t('grossProfit')} />
-      <Stat icon={PackageCheck} tone="success" label={t('stockOnHand')} value={d.stock_units}
-        foot={d.stock_value != null ? <>{t('stockValue')} {formatKip(d.stock_value, true)}{d.gadget_stock_units ? ` · + ${d.gadget_stock_units} ${t('gadgetsShort')}` : ''}</> : undefined}
-        onClick={() => navigate('stock')} />
+    <div className="stats kpis">
+      {sold}
+      <Stat icon={PackageCheck} tone="success" label={t('readyToSell')} value={d.counts.ready} onClick={() => navigate('stock')} />
+      <Stat icon={Truck} tone="violet" label={t('delivering')} value={d.counts.delivering} onClick={() => navigate('cod')} />
+      {late}
     </div>
   );
 }
 
-/** Each period's step for the card's arrows; a custom period has none (its days are picked above). */
-type Step = 'day' | 'week' | 'month' | 'year';
-const STEP: Partial<Record<Period, Step>> = { today: 'day', '7d': 'week', month: 'month', year: 'year' };
-
-/** The days shown `back` steps before the dashboard's own period (back 0 = that period). */
-function stepRange(step: Step, back: number): DayRange {
-  const today = dayOf(new Date());
-  if (step === 'day') { const day = addDays(today, -back); return { from: day, to: day }; }
-  if (step === 'week') { const to = addDays(today, -7 * back); return { from: addDays(to, -6), to }; }
-  if (step === 'month') return monthRange(addMonths(monthOf(today), -back));
-  const y = Number(today.slice(0, 4)) - back;
-  return { from: `${y}-01-01`, to: back ? `${y}-12-31` : today };
+/** "18 Dec" for one day, "1 Dec – 21 Dec" for more. */
+function spanText(d: Dashboard, lang: Parameters<typeof shortDate>[1]) {
+  return d.from === d.to ? shortDate(d.from, lang) : `${shortDate(d.from, lang)} – ${shortDate(d.to, lang)}`;
 }
 
 /**
- * Profit by day (by month for a year). The arrows in the heading step back and
- * forth from the dashboard's period: a day, 7 days, a month or a year at a time.
+ * By day (by month for a year): revenue with profit in front for the owner,
+ * revenue for a branch admin, phones sold for staff. The arrows in the heading
+ * step back and forth from the dashboard's period.
  */
-function ProfitCard({ d, period, revenue }: { d: Dashboard; period: Period; revenue: boolean }) {
+/**
+ * The revenue in parts: profit and cost for the owner, phones and gadgets for a
+ * branch admin (who sees no cost). None for staff, who see no money, or a loss.
+ */
+function split(m: Dashboard, show: 'profit' | 'revenue' | 'units', t: (k: TextKey) => string): Slice[] | null {
+  const revenue = m.revenue ?? 0;
+  const profit = m.gross_profit ?? 0;
+  const gadgets = m.gadget_revenue ?? 0;
+  if (show === 'profit' && profit > 0 && revenue >= profit) {
+    return [
+      { key: 'profit', label: t('profit'), value: profit, color: 'var(--chart-accent)' },
+      { key: 'cost', label: t('cost'), value: revenue - profit, color: 'var(--chart-back)' },
+    ];
+  }
+  if (show === 'revenue' && revenue > 0) {
+    return [
+      { key: 'phones', label: t('phonesTab'), value: Math.max(0, revenue - gadgets), color: 'var(--series-1)' },
+      { key: 'gadgets', label: t('gadgetsTab'), value: gadgets, color: 'var(--series-2)' },
+    ];
+  }
+  return null;
+}
+
+function RevenueSplit({ m, slices, withDelta }: { m: Dashboard; slices: Slice[]; withDelta: boolean }) {
+  const { t } = useApp();
+  const revenue = m.revenue ?? 0;
+  return (
+    <div className="donut-row split">
+      <Donut slices={slices} size={176} className="money" format={(v) => formatKip(v, true)}
+        center={{ value: formatKip(revenue, true), label: t('revenue') }} />
+      <div className="split-side">
+        <Legend slices={slices} format={(v) => formatKip(v)} />
+        <div className="split-total">
+          <span className="grow">{t('revenue')}</span>
+          <b className="tnum">{formatKip(revenue)}</b>
+        </div>
+        {withDelta && <Delta now={m.gross_profit ?? 0} before={m.prev_gross_profit} label={t('vsPrevious')} />}
+      </div>
+    </div>
+  );
+}
+
+function TrendCard({ d, period, show }: { d: Dashboard; period: Period; show: 'profit' | 'revenue' | 'units' }) {
   const { t, lang, branch } = useApp();
   const [view, setView] = useState<'chart' | 'table'>('chart');
   const step = STEP[period];
@@ -138,37 +201,29 @@ function ProfitCard({ d, period, revenue }: { d: Dashboard; period: Period; reve
   const own = !range || back === 0;
   const other = useLoad(() => (own ? Promise.resolve(null) : api.dashboard('custom', branch, range)), [own, range?.from, range?.to, branch]);
   const m = own ? d : other.data;
-  // A branch admin sees revenue by day; the owner, profit.
-  const heading = revenue ? t('dailyRevenue') : t('dailyProfit');
+  const both = show === 'profit';
+  const heading = both ? t('revenueAndProfit') : show === 'revenue' ? t('dailyRevenue') : t('phonesSoldByDay');
+  const keys = both ? { value: t('profit'), back: t('revenue') } : undefined;
+  const format = show === 'units' ? (v: number) => String(v) : (v: number) => formatKip(v);
   const points = (m?.daily_profit ?? []).map((x) => {
-    const value = revenue ? x.revenue : x.profit ?? 0;
-    return x.day.length === 7
-      ? { key: x.day, label: monthShort(x.day, lang), tip: monthTitle(x.day, lang), value }
-      : { key: x.day, label: String(Number(x.day.slice(8, 10))), tip: shortDate(x.day, lang), value };
+    const value = both ? x.profit ?? 0 : show === 'revenue' ? x.revenue ?? 0 : x.units;
+    return { ...pointLabel(x.day, lang), value, back: both ? x.revenue ?? 0 : undefined };
   });
   const enough = points.length >= 4;
-  const title = !step || !range ? null
-    : step === 'day' ? (back === 0 ? t('today') : back === 1 ? t('yesterday') : weekdayDate(range.from, lang))
-    : step === 'week' ? `${shortDate(range.from, lang)} – ${shortDate(range.to, lang)}`
-    : step === 'month' ? monthTitle(monthOf(range.from), lang)
-    : range.from.slice(0, 4);
+  const parts = m && !enough ? split(m, show, t) : null;
+  const title = step && range ? stepTitle(step, back, range, t, lang) : null;
   return (
     <section className="card">
       <CardHead icon={ChartColumn} title={heading} subtitle={`${m?.units_sold ?? 0} ${t('unitsSold')}`} className="wraps"
-        actions={(title || enough) ? (
+        actions={(title || enough || keys) ? (
           <div className="head-tools">
-            {title && (
-              <div className="step-nav">
-                <button type="button" className="icon-btn sm" onClick={() => setBack((b) => b + 1)} aria-label={t('earlier')} title={t('earlier')}>
-                  <ChevronLeft size={18} />
-                </button>
-                <b aria-live="polite">{title}</b>
-                <button type="button" className="icon-btn sm" onClick={() => setBack((b) => Math.max(0, b - 1))} disabled={back === 0}
-                  aria-label={t('later')} title={t('later')}>
-                  <ChevronRight size={18} />
-                </button>
+            {keys && enough && view === 'chart' && (
+              <div className="chart-keys" aria-hidden="true">
+                <span><i className="key-back" />{keys.back}</span>
+                <span><i className="key-value" />{keys.value}</span>
               </div>
             )}
+            {title && <StepNav title={title} back={back} onBack={setBack} />}
             {enough && (
               <Segmented label={heading} value={view} onChange={setView} className="icon-only"
                 options={[{ id: 'chart', label: t('showChart'), icon: ChartColumn }, { id: 'table', label: t('showTable'), icon: Table2 }]} />
@@ -176,25 +231,47 @@ function ProfitCard({ d, period, revenue }: { d: Dashboard; period: Period; reve
           </div>
         ) : undefined} />
       {other.error && !own && <Alert>{other.error}</Alert>}
-      {!m ? <Skeleton rows={1} height={230} /> : (
+      {!m ? <Skeleton rows={1} height={260} /> : (
       <div className="col" style={{ flex: 1, opacity: !own && other.loading ? 0.6 : 1, transition: 'opacity .2s' }}>
-      {!points.length || points.every((p) => p.value === 0) ? (
+      {!points.length || points.every((p) => p.value === 0 && !p.back) ? (
         <EmptyState icon={ChartColumn} title={t('noSalesYet')} />
+      ) : parts ? (
+        // Today, yesterday: what the revenue is made of, as a pie.
+        <RevenueSplit m={m} slices={parts} withDelta={both} />
       ) : !enough ? (
         // Fewer than four days is a number, not a chart.
-        <div className="col gap-s">
-          <span className="hero-number">{formatKip((revenue ? m.revenue : m.gross_profit) ?? 0)}</span>
-          {!revenue && <Delta now={m.gross_profit ?? 0} before={m.prev_gross_profit} label={t('vsPrevious')} />}
+        <div className="row wrap" style={{ gap: 32, alignItems: 'flex-start' }}>
+          <div className="col gap-xs">
+            {both && <span className="label">{t('revenue')}</span>}
+            <span className="hero-number">{show === 'units' ? m.units_sold : formatKip(m.revenue ?? 0)}</span>
+          </div>
+          {both && (
+            <div className="col gap-xs">
+              <span className="label">{t('profit')}</span>
+              <span className="hero-number">{formatKip(m.gross_profit ?? 0)}</span>
+              <Delta now={m.gross_profit ?? 0} before={m.prev_gross_profit} label={t('vsPrevious')} />
+            </div>
+          )}
         </div>
       ) : view === 'chart' ? (
-        <TrendChart data={points} height={230} fill format={(v) => formatKip(v)} ariaLabel={heading} />
+        <TrendChart data={points} height={260} format={format} ariaLabel={heading} keys={keys} />
       ) : (
-        <div className="table-wrap" style={{ maxHeight: 260, overflowY: 'auto' }}>
+        <div className="table-wrap" style={{ maxHeight: 300, overflowY: 'auto' }}>
           <table className="table">
-            <thead><tr><th>{t('day')}</th><th className="r">{revenue ? t('revenue') : t('profit')}</th></tr></thead>
+            <thead>
+              <tr>
+                <th>{t('day')}</th>
+                {both && <th className="r">{t('revenue')}</th>}
+                <th className="r">{both ? t('profit') : show === 'revenue' ? t('revenue') : t('soldTile')}</th>
+              </tr>
+            </thead>
             <tbody>
               {[...points].reverse().map((p) => (
-                <tr key={p.key}><td>{p.tip}</td><td className="r">{formatKip(p.value)}</td></tr>
+                <tr key={p.key}>
+                  <td>{p.tip}</td>
+                  {both && <td className="r">{formatKip(p.back ?? 0)}</td>}
+                  <td className="r">{format(p.value)}</td>
+                </tr>
               ))}
             </tbody>
           </table>
@@ -206,57 +283,84 @@ function ProfitCard({ d, period, revenue }: { d: Dashboard; period: Period; reve
   );
 }
 
+/** Phones on hand in each branch; with one branch, its phones by state. */
 function StockCard({ d }: { d: Dashboard }) {
   const { t, me } = useApp();
-  const slices: Slice[] = [
-    { key: 'ready', label: t('readyToSell'), value: d.counts.ready, color: 'var(--series-1)' },
-    { key: 'reserved', label: t('reserved'), value: d.counts.reserved, color: 'var(--series-2)' },
-    { key: 'waiting_cod', label: t('waitingCod'), value: d.counts.waiting_cod, color: 'var(--series-3)' },
-    { key: 'delivering', label: t('delivering'), value: d.counts.delivering, color: 'var(--series-4)' },
-    { key: 'issues', label: t('issues'), value: d.counts.issues, color: 'var(--series-5)' },
-  ];
-  const total = slices.reduce((a, s) => a + s.value, 0);
+  const many = d.stock_by_branch.length > 1;
+  const rows = many
+    ? d.stock_by_branch.map((b) => ({ key: b.branch_id, label: b.branch_name, value: b.units, display: String(b.units) }))
+    : ([['ready', t('readyToSell'), d.counts.ready], ['reserved', t('reserved'), d.counts.reserved],
+        ['delivering', t('delivering'), d.counts.delivering], ['issues', t('issues'), d.counts.issues]] as [string, string, number][])
+        .map(([key, label, value]) => ({ key, label, value, display: String(value) }));
+  const value = seesCost(me.role) && d.stock_value != null ? formatKip(d.stock_value, true) : null;
   return (
     <section className="card">
-      <CardHead icon={ChartPie} tone="info" title={t('phonesByStatus')}
-        subtitle={`${d.stock_units} ${t('phones')}${seesCost(me.role) && d.stock_value != null ? ` · ${formatKip(d.stock_value, true)}` : ''}`} />
-      {total === 0 ? (
+      <CardHead icon={Warehouse} tone="info" title={t('phonesInStock')}
+        subtitle={`${d.stock_units} ${t('phones')}${many ? ` · ${d.counts.ready} ${t('readyToSell')}` : ''}`} />
+      {d.stock_units === 0 ? (
         <EmptyState icon={PackageCheck} title={t('noData')} />
       ) : (
-        <div className="donut-row">
-          <Donut slices={slices} center={{ value: total, label: t('phones') }} />
-          <Legend slices={slices} onPick={(k) => (k === 'waiting_cod' || k === 'delivering' ? navigate('cod') : navigate('stock'))} />
-        </div>
+        <BarList ariaLabel={t('phonesInStock')} rows={rows} className="blue" />
+      )}
+      {(value || d.gadget_stock_units > 0) && (
+        <p className="muted small" style={{ margin: 'auto 0 0' }}>
+          {value && <>{t('stockValue')} {value}</>}
+          {value && d.gadget_stock_units > 0 && ' · '}
+          {d.gadget_stock_units > 0 && `+ ${d.gadget_stock_units} ${t('gadgetsShort')}`}
+        </p>
       )}
     </section>
   );
 }
 
+/** The period's parcels by state, and what the couriers still owe. */
 function CodCard({ d }: { d: Dashboard }) {
-  const { t } = useApp();
-  const total = d.cod_by_courier.reduce((a, c) => a + c.owed, 0);
-  const late = d.cod_by_courier.filter((c) => c.late).length;
+  const { t, lang } = useApp();
+  const c = d.cod_parcels;
+  const slices: Slice[] = [
+    { key: 'completed', label: t('completed'), value: c.completed, color: 'var(--series-1)' },
+    { key: 'with_buyer', label: t('buyerHasIt'), value: c.with_buyer, color: 'var(--series-2)' },
+    { key: 'on_the_way', label: t('delivering'), value: c.on_the_way, color: 'var(--series-3)' },
+    { key: 'late', label: t('late'), value: c.late, color: 'var(--series-5)' },
+    ...(c.failed ? [{ key: 'failed', label: t('failedOrBack'), value: c.failed, color: 'var(--neutral)' }] : []),
+  ];
+  const total = slices.reduce((a, s) => a + s.value, 0);
+  const owed = d.cod_by_courier.reduce((a, x) => a + x.owed, 0);
   return (
     <section className="card">
-      <CardHead icon={Truck} tone="warn" title={t('codOwed')}
-        actions={late > 0 ? <Badge tone="danger" icon={TriangleExclamationPoint}>{late} {t('late')}</Badge> : undefined} />
-      {d.cod_by_courier.length === 0 ? (
-        <EmptyState icon={Truck} title={t('nothingOwed')} />
+      <CardHead icon={Truck} tone="warn" title="COD" subtitle={spanText(d, lang)}
+        actions={d.late_parcels > 0 ? <Badge tone="danger" icon={TriangleExclamationPoint}>{d.late_parcels} {t('late')}</Badge> : undefined} />
+      {total === 0 ? (
+        <EmptyState icon={Truck} title={t('noData')} />
       ) : (
-        <>
-          <div className="col gap-xs">
-            <span className="label">{t('totalOwed')}</span>
-            <span className="hero-number">{formatKip(total)}</span>
-          </div>
-          <BarList ariaLabel={t('codOwed')}
-            rows={[...d.cod_by_courier].sort((a, b) => b.owed - a.owed).map((c) => ({
-              key: c.courier,
-              label: c.courier,
-              value: c.owed,
-              display: formatKip(c.owed, true),
-              note: c.late ? <Badge tone="danger" icon={Clock}>{t('late')}</Badge> : <Badge tone="success">{t('onTime')}</Badge>,
-            }))} />
-        </>
+        <div className="donut-row tight">
+          <Donut slices={slices} size={136} center={{ value: total, label: t('parcels') }} />
+          <Legend slices={slices} onPick={() => navigate('cod')} />
+        </div>
+      )}
+      {owed > 0 && (
+        <p className="muted small" style={{ margin: 'auto 0 0' }}>{t('totalOwed')} {formatKip(owed, true)}</p>
+      )}
+    </section>
+  );
+}
+
+/** The models sold most in the period. */
+function BestSellersCard({ d }: { d: Dashboard }) {
+  const { t } = useApp();
+  return (
+    <section className="card">
+      <CardHead icon={Trophy} tone="accent" title={t('bestSellers')} subtitle={`${d.units_sold} ${t('unitsSold')}`} />
+      {d.best_sellers.length === 0 ? (
+        <EmptyState icon={Smartphone} title={t('noSalesYet')} />
+      ) : (
+        <BarList ariaLabel={t('bestSellers')}
+          rows={d.best_sellers.map((b) => ({
+            key: b.model,
+            label: <><ColourDot colour={b.colour} model={b.model} />{b.model}</>,
+            value: b.units,
+            display: String(b.units),
+          }))} />
       )}
     </section>
   );
@@ -264,7 +368,7 @@ function CodCard({ d }: { d: Dashboard }) {
 
 type Metric = 'gross_profit' | 'units_sold' | 'ready' | 'waiting_cod';
 
-function BranchesCard({ d }: { d: Dashboard }) {
+function BranchesCard({ d, onMore }: { d: Dashboard; onMore?: () => void }) {
   const { t } = useApp();
   const [metric, setMetric] = useState<Metric>('gross_profit');
   const [view, setView] = useState<'chart' | 'table'>('chart');
@@ -273,8 +377,13 @@ function BranchesCard({ d }: { d: Dashboard }) {
   return (
     <section className="card">
       <CardHead icon={Store} tone="violet" title={t('byBranch')}
-        actions={<Segmented label={t('byBranch')} value={view} onChange={setView}
-          options={[{ id: 'chart', label: t('showChart'), icon: ChartColumn }, { id: 'table', label: t('showTable'), icon: Table2 }]} />} />
+        actions={
+          <div className="head-tools">
+            {onMore && <button type="button" className="btn ghost sm" onClick={onMore}>{t('compareBranches')} <ChevronRight size={16} /></button>}
+            <Segmented label={t('byBranch')} value={view} onChange={setView}
+              options={[{ id: 'chart', label: t('showChart'), icon: ChartColumn }, { id: 'table', label: t('showTable'), icon: Table2 }]} />
+          </div>
+        } />
       {view === 'chart' ? (
         <>
           <div className="chips" role="radiogroup" aria-label={t('byBranch')}>

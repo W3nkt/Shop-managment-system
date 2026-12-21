@@ -146,9 +146,9 @@ export function Stat({ icon: Icon, label, value, tone = 'neutral', foot, childre
     </>
   );
   return onClick ? (
-    <button type="button" className={`stat is-button${active ? ' is-active' : ''}`} onClick={onClick} aria-pressed={active}>{body}</button>
+    <button type="button" className={`stat is-button${active ? ' is-active' : ''}`} data-tone={tone} onClick={onClick} aria-pressed={active}>{body}</button>
   ) : (
-    <div className="stat">{body}</div>
+    <div className="stat" data-tone={tone}>{body}</div>
   );
 }
 
@@ -279,8 +279,18 @@ export function Toaster() {
     listeners.add(setList);
     return () => { listeners.delete(setList); };
   }, []);
+  // An open window sits in the top layer: shown again as a popover, the toasts go above it.
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !('showPopover' in el)) return;
+    try {
+      if (el.matches(':popover-open')) el.hidePopover();
+      if (list.length) el.showPopover();
+    } catch { /* not supported: it stays under the window */ }
+  }, [list]);
   return (
-    <div className="toaster" role="status" aria-live="polite">
+    <div ref={ref} {...{ popover: 'manual' }} className="toaster" role="status" aria-live="polite">
       {list.map((x) => (
         <div key={x.id} className={`toast tone-${x.tone}`}>
           {x.tone === 'success' ? <CircleCheck size={18} /> : x.tone === 'danger' ? <CircleExclamationPoint size={18} /> : <Info size={18} />}

@@ -1,11 +1,15 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Phone, Printer, ReceiptText, ShieldCheck, Sticker } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Bluetooth, BluetoothSearching, ImageDown, Phone, Printer, ReceiptText, ShieldCheck, Sticker } from 'lucide-react';
 import { formatKip, formatThb, placeLabel, type Bill, type DeviceSale } from '@stock/shared';
 import { dateTime, fullDate, SHOP_NAME, useApp } from '../lib/app';
 import { billUrl, padBill, phoneUrl, warrantyLabel } from '../lib/bill';
 import { printElement } from '../lib/print';
+import { applePhone, billCanvas, billPicture, savePicture, touchScreen } from '../lib/billImage';
+import {
+  escposRaster, hasBluetooth, knownPrinters, lastPrinterName, pickPrinter, ROLL_DOTS, sendToPrinter, type BtDevice,
+} from '../lib/btprinter';
 import { conditionKey } from '../lib/status';
-import { Modal, Segmented } from '../components/ui';
+import { Alert, Modal, Segmented, toast } from '../components/ui';
 import { CourierLogo } from '../components/CourierLogo';
 import { Qr } from '../components/Qr';
 import { LogoMono } from '../components/Logo';
@@ -56,18 +60,55 @@ export function PrintModal({ open, onClose, sale, start = 'receipt' }: {
 
   useLayoutEffect(() => { if (open) setDoc(start); }, [open, start]);
 
+  // The bill as a picture. An iPhone opens the share sheet only right after a
+  // tap, so there the picture is made ahead, once the paper stops changing.
+  const [saving, setSaving] = useState(false);
+  const [chooser, setChooser] = useState(false);
+  const picture = useRef<Promise<Blob | null> | null>(null);
+  useEffect(() => { if (!open) setChooser(false); }, [open]);
+  useEffect(() => {
+    picture.current = null;
+    if (!open || !applePhone()) return;
+    const id = setTimeout(() => {
+      if (paperRef.current) picture.current = billPicture(paperRef.current).catch(() => null);
+    }, 500);
+    return () => clearTimeout(id);
+  }, [open, shown, paper.id, sale]);
+
+  const saveImage = async () => {
+    const el = paperRef.current;
+    if (!el || saving) return;
+    setSaving(true);
+    try {
+      const blob = (await picture.current) ?? (await billPicture(el));
+      if ((await savePicture(blob, fileName)) === 'downloaded') toast(t('imageSaved'));
+    } catch {
+      toast(t('imageFailed'), 'danger');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const printSystem = () => { if (paperRef.current) printElement(paperRef.current, paper.w, paper.h, fileName); };
+  // A phone first shows its Bluetooth printers; a computer goes straight to its print window.
+  const print = () => (touchScreen() ? setChooser(true) : printSystem());
+
   const pickPaper = (id: string) => {
     localStorage.setItem(paperKey(shown), id);
     setPicked((p) => ({ ...p, [shown]: id }));
   };
 
   return (
+    <>
     <Modal open={open} onClose={onClose} size="lg" icon={Printer} title={t('printTitle')}
       subtitle={`${t('billNo')} ${padBill(sale.bill_no)} · ${isPhone(sale) ? sale.product_name : linesOf(sale).map((g) => g.name).join(', ')}`}
       footer={
         <>
-          <button type="button" className="btn ghost" onClick={onClose}>{t('close')}</button>
-          <button type="button" className="btn primary grow" onClick={() => paperRef.current && printElement(paperRef.current, paper.w, paper.h, fileName)}>
+          <button type="button" className="btn ghost hide-sm" onClick={onClose}>{t('close')}</button>
+          <button type="button" className="btn" onClick={saveImage} disabled={saving} aria-busy={saving}>
+            <ImageDown size={18} /> {t('saveImage')}
+          </button>
+          <button type="button" className="btn primary grow" onClick={print}>
             <Printer size={18} /> {t('print')} · {shown === 'receipt' ? t('receiptTab') : t('labelTab')}
           </button>
         </>
@@ -90,6 +131,111 @@ export function PrintModal({ open, onClose, sale, start = 'receipt' }: {
         </div>
       </PaperStage>
       <p className="field-hint">{t('printHint')}</p>
+    </Modal>
+    {/* Beside the print window, not in it: closing this one must leave that one open. */}
+    <PrinterChooser open={open && chooser} onClose={() => setChooser(false)} paperId={paper.id}
+      paper={() => paperRef.current} saving={saving} onSave={saveImage}
+      onOther={() => { setChooser(false); printSystem(); }} />
+    </>
+  );
+}
+
+/** A phone's printers: Bluetooth thermal and pocket printers, then the system's own (AirPrint, Wi-Fi, PDF). */
+function PrinterChooser({ open, onClose, paperId, paper, saving, onSave, onOther }: {
+  open: boolean; onClose: () => void; paperId: string; paper: () => HTMLElement | null;
+  saving: boolean; onSave: () => void; onOther: () => void;
+}) {
+  const { t } = useApp();
+  const [list, setList] = useState<BtDevice[]>([]);
+  const [job, setJob] = useState<{ id: string; name: string; p: number } | null>(null);
+  const [err, setErr] = useState('');
+  const bt = hasBluetooth();
+  const dots = ROLL_DOTS[paperId];
+  const last = lastPrinterName();
+
+  useEffect(() => {
+    if (!open) return;
+    setErr('');
+    if (bt) void knownPrinters().then(setList);
+  }, [open, bt]);
+
+  const printTo = async (device: BtDevice) => {
+    const el = paper();
+    if (!el || !dots || job) return;
+    const name = device.name || t('btUnnamed');
+    setErr('');
+    setJob({ id: device.id, name, p: 0 });
+    try {
+      const bytes = escposRaster(await billCanvas(el, dots));
+      await sendToPrinter(device, bytes, (p) => setJob({ id: device.id, name, p }));
+      toast(t('btPrinted').replace('{name}', name));
+      onClose();
+    } catch (e) {
+      const { name: kind, message } = e as Error;
+      setErr(kind === 'NotFoundError' || message === 'no-writer' ? t('btNotPrinter') : t('btNoConnect'));
+    } finally {
+      setJob(null);
+    }
+  };
+
+  // The system's list of nearby devices opens only straight from a tap.
+  const find = async () => {
+    if (job) return;
+    setErr('');
+    let device: BtDevice;
+    try {
+      device = await pickPrinter();
+    } catch (e) {
+      if (!/cancel/i.test((e as Error).message)) setErr(t('btNoConnect'));
+      return;
+    }
+    setList((l) => (l.some((d) => d.id === device.id) ? l : [device, ...l]));
+    await printTo(device);
+  };
+
+  return (
+    <Modal open={open} onClose={() => { if (!job) onClose(); }} size="sm" icon={Printer} title={t('choosePrinter')}>
+      <div className="printers">
+        <span className="field-label">{t('btPrinters')}</span>
+        {!bt ? <Alert tone="info">{t('btUnsupported')}</Alert>
+          : !dots ? <Alert tone="info">{t('btPaperOnly')}</Alert>
+          : (
+            <>
+              {list.map((d) => (
+                <button key={d.id} type="button" className="printer-opt" onClick={() => void printTo(d)} disabled={!!job}>
+                  <span className="printer-ico"><Bluetooth size={18} /></span>
+                  <span className="grow">
+                    <b>{d.name || t('btUnnamed')}</b>
+                    {job?.id === d.id ? <small>{job.p ? t('btPrinting') : t('btConnecting')}</small>
+                      : d.name && d.name === last ? <small>{t('lastUsed')}</small> : null}
+                    {job?.id === d.id && <span className="progress"><span style={{ width: `${Math.round(job.p * 100)}%` }} /></span>}
+                  </span>
+                </button>
+              ))}
+              <button type="button" className="printer-opt find" onClick={() => void find()} disabled={!!job}>
+                <span className="printer-ico"><BluetoothSearching size={18} /></span>
+                <span className="grow">
+                  <b>{t('btFind')}</b>
+                  <small>{last && !list.length ? t('btPickAgain').replace('{name}', last) : t('btFindHint')}</small>
+                </span>
+              </button>
+              {job && !list.some((d) => d.id === job.id) && (
+                <span className="progress"><span style={{ width: `${Math.round(job.p * 100)}%` }} /></span>
+              )}
+              {err && <Alert>{err}</Alert>}
+              <p className="field-hint">{t('btHint')}</p>
+            </>
+          )}
+        <hr className="divider" />
+        <button type="button" className="printer-opt" onClick={onOther} disabled={!!job}>
+          <span className="printer-ico"><Printer size={18} /></span>
+          <span className="grow"><b>{t('otherPrinters')}</b><small>{t('otherPrintersHint')}</small></span>
+        </button>
+        <button type="button" className="printer-opt" onClick={onSave} disabled={saving || !!job} aria-busy={saving}>
+          <span className="printer-ico"><ImageDown size={18} /></span>
+          <span className="grow"><b>{t('saveImage')}</b><small>{t('saveImageHint')}</small></span>
+        </button>
+      </div>
     </Modal>
   );
 }

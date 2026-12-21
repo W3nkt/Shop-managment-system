@@ -36,26 +36,34 @@ export function thbDue(currency: Currency, quote: ThbQuote | null, kip: number) 
 export function PayCurrency({ value, onChange, quote, totalKip }: {
   value: Currency; onChange: (c: Currency) => void; quote: ThbQuote | null; totalKip: number;
 }) {
-  const { t, lang } = useApp();
+  const { t } = useApp();
   return (
     <div className="field">
       <span className="field-label">{t('payIn')}</span>
       <Segmented label={t('payIn')} value={value} onChange={onChange} className="block"
         options={[{ id: 'LAK', label: `₭ ${t('kipName')}` }, { id: 'THB', label: `฿ ${t('bahtName')}` }]} />
-      {value === 'THB' && (quote?.available ? (
-        <div className="thb-box" aria-live="polite">
-          <div className="thb-due">
-            <span>{t('buyerPaysThb')}</span>
-            <b>{totalKip > 0 ? formatThb(thbFor(totalKip, quote.shop_rate)) : '฿ –'}</b>
-          </div>
-          {totalKip > 0 && <p className="thb-math">{formatKip(totalKip)} ÷ {rate2(quote.shop_rate)}</p>}
-          <p className="thb-math">
-            {t('shopRate')} {rate2(quote.shop_rate)} = BCEL {rate2(quote.bcel_sell)} − {num(quote.extra)}
-            {' · '}{fullDate(quote.rate_date, lang)}
-          </p>
-          {daysOld(quote.rate_date) > 3 && <p className="small t-warn">{t('thbRateFrom')} {fullDate(quote.rate_date, lang)}</p>}
-        </div>
-      ) : quote ? <Alert tone="warn">{t('thbNoRate')}</Alert> : <div className="skeleton" style={{ height: 76 }} />)}
+      {value === 'THB' && <ThbBox quote={quote} totalKip={totalKip} />}
+    </div>
+  );
+}
+
+/** Paying in baht: how much to take from the buyer, at which rate. */
+export function ThbBox({ quote, totalKip }: { quote: ThbQuote | null; totalKip: number }) {
+  const { t, lang } = useApp();
+  if (!quote) return <div className="skeleton" style={{ height: 76 }} />;
+  if (!quote.available) return <Alert tone="warn">{t('thbNoRate')}</Alert>;
+  return (
+    <div className="thb-box" aria-live="polite">
+      <div className="thb-due">
+        <span>{t('buyerPaysThb')}</span>
+        <b>{totalKip > 0 ? formatThb(thbFor(totalKip, quote.shop_rate)) : '฿ –'}</b>
+      </div>
+      {totalKip > 0 && <p className="thb-math">{formatKip(totalKip)} ÷ {rate2(quote.shop_rate)}</p>}
+      <p className="thb-math">
+        {t('shopRate')} {rate2(quote.shop_rate)} = BCEL {rate2(quote.bcel_sell)} − {num(quote.extra)}
+        {' · '}{fullDate(quote.rate_date, lang)}
+      </p>
+      {daysOld(quote.rate_date) > 3 && <p className="small t-warn">{t('thbRateFrom')} {fullDate(quote.rate_date, lang)}</p>}
     </div>
   );
 }

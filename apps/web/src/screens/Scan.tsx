@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  ArrowRight, Banknote, BatteryMedium, Camera, CheckCheck, ClipboardCheck, History, Hourglass, LoaderCircle, ScanBarcode, Search, ShieldCheck, Store, Tag, Truck,
+  ArrowRight, Banknote, BatteryMedium, Camera, CheckCheck, ClipboardCheck, History, Hourglass, LoaderCircle, ScanBarcode, Search, ShieldCheck, ShoppingCart, Store, Tag, Truck,
 } from 'lucide-react';
 import {
   DEVICE_STATUSES, DEVICE_TRANSITIONS, formatKip, isValidImei, normalizeImei, seesCost, seesMoney, type Device, type DeviceSale, type DeviceStatus,
@@ -14,6 +14,7 @@ import { Select } from '../components/Select';
 import { ScannerModal } from '../components/Scanner';
 import { billCodeIn, billNumberIn } from '../lib/bill';
 import { ReturnForm, SaleCard, SellForm } from './Sell';
+import { openGadgetSale } from './Gadgets';
 import { OpenClaimsCard, WarrantyPanel } from './Warranty';
 
 type Found = { device: Device; events: { from_status: string | null; to_status: string; at: string; note: string | null }[]; sale: DeviceSale | null };
@@ -74,7 +75,8 @@ export function ScanScreen({ imei: fromRoute, bill: billRoute }: { imei: string 
 
   return (
     <>
-      <PageHeader title={t('scan')} subtitle={t('scanSubtitle')} />
+      <PageHeader title={t('scan')} subtitle={t('scanSubtitle')}
+        actions={<button type="button" className="btn" onClick={() => openGadgetSale()}><ShoppingCart size={18} aria-hidden /> {t('sellGadgets')}</button>} />
       <div className="grid-main">
         <div className="stack">
           <section className="card">

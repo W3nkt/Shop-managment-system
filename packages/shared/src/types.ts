@@ -59,6 +59,39 @@ export interface BranchRow {
   gadgets_sold: number;
 }
 
+/** One branch in Dashboard › Branches (the owner only). Money in kip. */
+export interface BranchCompareRow {
+  branch_id: string;
+  branch_name: string;
+  revenue: number;
+  profit: number;
+  units: number; // phones sold
+  gadgets: number; // gadgets sold (units)
+  phone_revenue: number;
+  prev_revenue: number; // the period before, the same number of days
+  prev_profit: number;
+  prev_units: number;
+  returns: number; // phones taken back in the period
+  /** Now, whatever the period: */
+  ready: number;
+  old_stock: number; // ready phones the branch has had over 60 days
+  sold_30d: number; // phones sold in the last 30 days: the selling speed for days of stock
+  cod_owed: number;
+  late_parcels: number;
+  series: { day: string; revenue: number; profit: number; units: number }[];
+}
+
+export interface BranchCompare {
+  period: Period;
+  from: string;
+  to: string;
+  prev_from: string;
+  prev_to: string;
+  monthly: boolean;
+  branches: BranchCompareRow[]; // most revenue first
+  top_sellers: { user_id: string; name: string | null; branch_id: string; branch_name: string; units: number; revenue: number }[];
+}
+
 export interface Dashboard {
   period: Period;
   from: string; // the first day counted (YYYY-MM-DD)
@@ -71,10 +104,22 @@ export interface Dashboard {
   returned_units: number; // sales taken back in the period; not in revenue or profit
   returned_value: number | null; // null for staff
   prev_gross_profit: number | null;
-  /** By day (by month for a long period); profit is the super admin's alone. Empty for staff. */
-  daily_profit: { day: string; profit: number | null; revenue: number }[];
+  /** By day (by month for a long period): phones sold for everyone, revenue for the admins, profit for the owner. */
+  daily_profit: { day: string; profit: number | null; revenue: number | null; units: number }[];
+  /** Parcels the buyer has longer than the COD limit, the courier's money not in yet (now, not the period). */
+  late_parcels: number;
+  /** The period's parcels, by the day they were sent, each in one state. */
+  cod_parcels: { completed: number; with_buyer: number; late: number; on_the_way: number; failed: number };
+  /** The five models sold most in the period, each with its most sold colour. */
+  best_sellers: { model: string; colour: string | null; units: number }[];
+  /** Phones on hand (and ready to sell) in each branch the user sees, most first. */
+  stock_by_branch: { branch_id: string; branch_name: string; units: number; ready: number }[];
   /** incoming: phones and gadgets sent to the branch, not confirmed yet. */
-  counts: { ready: number; reserved: number; delivering: number; waiting_cod: number; issues: number; incoming: number };
+  counts: {
+    ready: number; reserved: number; delivering: number; waiting_cod: number; issues: number; incoming: number;
+    /** Every phone by its state (sold ones too); a state with none is left out. */
+    by_status: Partial<Record<DeviceStatus, number>>;
+  };
   stock_units: number;
   stock_value: number | null;
   /** Gadgets the buyers have in the period (units). Not in units_sold, which counts phones. */

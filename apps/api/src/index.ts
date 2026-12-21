@@ -158,6 +158,14 @@ app.get('/dashboard', async (c) => {
   return c.json(r.data);
 });
 
+// The owner's branches side by side (the database refuses anyone else).
+app.get('/branch-compare', async (c) => {
+  const { p_period, p_from, p_to } = periodArgs(c);
+  const r = await rpc(c.var.db, 'branch_compare', { p_period, p_from, p_to });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
+});
+
 app.get('/devices', async (c) => {
   const status = c.req.query('status');
   if (status && !DEVICE_STATUSES.includes(status as DeviceStatus)) return c.json(bad('unknown status').body, 400);
