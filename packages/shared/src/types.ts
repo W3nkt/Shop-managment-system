@@ -21,6 +21,8 @@ export interface Me {
 
 /** Admins see cost, profit and stock value; staff do not. */
 export const seesMoney = (role: Role) => role === 'super_admin' || role === 'branch_admin';
+/** What stock cost is the owner's alone: others see the lowest price instead. */
+export const seesCost = (role: Role) => role === 'super_admin';
 export type Period = 'today' | '7d' | 'month' | 'year' | 'custom';
 /** The days of a custom period, first and last (YYYY-MM-DD, both counted). */
 export interface DayRange { from: string; to: string }
@@ -41,7 +43,7 @@ export interface Device {
   battery_health: number | null;
   received_at: string;
   days_in_stock: number;
-  landed_cost?: number | null; // admins only
+  landed_cost?: number | null; // super admin only
   sale_price?: number | null; // usual selling price of the model
   floor_price?: number | null; // lowest price staff may sell at
 }
@@ -69,8 +71,10 @@ export interface Dashboard {
   returned_units: number; // sales taken back in the period; not in revenue or profit
   returned_value: number | null; // null for staff
   prev_gross_profit: number | null;
-  daily_profit: { day: string; profit: number }[];
-  counts: { ready: number; reserved: number; delivering: number; waiting_cod: number; issues: number };
+  /** By day (by month for a long period); profit is the super admin's alone. Empty for staff. */
+  daily_profit: { day: string; profit: number | null; revenue: number }[];
+  /** incoming: phones and gadgets sent to the branch, not confirmed yet. */
+  counts: { ready: number; reserved: number; delivering: number; waiting_cod: number; issues: number; incoming: number };
   stock_units: number;
   stock_value: number | null;
   /** Gadgets the buyers have in the period (units). Not in units_sold, which counts phones. */
@@ -358,6 +362,8 @@ export interface NewPurchase {
   fx_to_kip: number; // 1 for LAK
   shipping_cost: number; // in the purchase currency
   lines: { product_id: string; unit_price: number; imeis: string[] }[];
+  /** New and sealed: on sale as soon as the branch confirms them, no intake check. */
+  sealed?: boolean;
 }
 
 /** A branch as the super admin sees it, with its contract. */
@@ -580,4 +586,32 @@ export interface ActivityPage {
 /** Lowest price from cost: a phone's lowest price is its landed cost plus this margin (or its model's, when higher). */
 export interface PriceRules {
   floor_margin_pct: number;
+}
+
+/** Sent by the owner, waiting for the branch to confirm it arrived. */
+export interface IncomingPhone {
+  imei: string;
+  product_id: string;
+  product_name: string;
+  condition: string;
+  branch_id: string;
+  branch_name: string;
+  invoice_no: string | null;
+  sent_at: string;
+}
+export interface IncomingGadgets {
+  id: string; // the shipment
+  gadget_id: string;
+  name: string;
+  category: GadgetCategory;
+  photo_path: string | null;
+  qty: number;
+  branch_id: string;
+  branch_name: string;
+  invoice_no: string | null;
+  sent_at: string;
+}
+export interface IncomingStock {
+  phones: IncomingPhone[];
+  gadgets: IncomingGadgets[];
 }

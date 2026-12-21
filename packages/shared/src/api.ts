@@ -3,7 +3,7 @@
 import type {
   ActivityArea, ActivityPage, Availability, PriceRules, Bill, Branch, DayRange, BranchDetail, Person, Role, CodParcel, Courier, Dashboard, Device, DeviceSale, Gadget, GadgetMove,
   GadgetReceipt, GadgetSale, GadgetOnlineSale, ParcelPhoto, ParcelPhotoKind, ThbQuote, Me, NewGadget, NewProduct, NewPurchase, OnlineSale, OpenClaim, Period, Product, SaleRow, StoreSale,
-  Supplier, WarrantyCheck,
+  Supplier, WarrantyCheck, IncomingStock,
 } from './types';
 import type { DeviceStatus } from './statuses';
 
@@ -77,7 +77,12 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     warrantyClaim: (code: string, issue: string) => post<{ claim_id: string }>(`/warranty/${encodeURIComponent(code)}/claims`, { issue }),
     claimDone: (claimId: string, resolution: string) => post<{ ok: true }>(`/claims/${claimId}/done`, { resolution }),
     openClaims: (branch?: string | null) => call<{ claims: OpenClaim[] }>(`/claims${qs({ branch })}`),
+    /** The super admin: buy stock and send it to a branch, which confirms it. */
     receivePurchase: (data: NewPurchase) => post<{ purchase_id: string; devices: number }>('/purchases', data),
+    /** Admins: what the owner sent that the branch has not confirmed yet. */
+    incoming: (branch?: string | null) => call<IncomingStock>(`/incoming${qs({ branch })}`),
+    confirmIncoming: (data: { imeis: string[]; gadget_shipments: string[] }) =>
+      post<{ phones: number; units: number }>('/incoming/confirm', data),
     products: () => call<{ products: Product[] }>('/products'),
     addProduct: (data: NewProduct) => post<{ product: Product }>('/products', data),
     updateProduct: (id: string, data: Partial<Pick<Product, 'sale_price' | 'floor_price' | 'min_stock'>>) =>
@@ -91,7 +96,10 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
       patch<{ ok: true }>(`/branches/${id}`, data),
     /** branchId null = the super admins. */
     people: (branchId: string | null) => call<{ people: Person[] }>(`/branches/${branchId ?? 'super'}/people`),
-    invite: (data: { email: string; name?: string; role: Role; branch_id?: string | null }) => post<{ ok: true }>('/invites', data),
+    /** Invite someone; the server emails them the invitation when email is set up (emailed says whether it went). */
+    invite: (data: { email: string; name?: string; role: Role; branch_id?: string | null }) =>
+      post<{ ok: true; emailed: boolean; email_error?: string }>('/invites', data),
+    resendInvite: (email: string) => post<{ ok: true; emailed: true }>(`/invites/${encodeURIComponent(email)}/resend`, {}),
     removePerson: (email: string) => call<{ ok: true }>(`/people/${encodeURIComponent(email)}`, { method: 'DELETE' }),
     couriers: () => call<{ couriers: Courier[] }>('/couriers'),
     codParcels: (branch?: string | null) => call<{ parcels: CodParcel[] }>(`/cod${qs({ branch })}`),

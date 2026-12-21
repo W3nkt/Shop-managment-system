@@ -215,14 +215,11 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
       }
       const r = await api.receivePurchase({
         branch_id: toBranch || undefined, supplier_id: supplier, invoice_no: invoice.trim(), purchased_on: date,
-        currency, fx_to_kip: rate, shipping_cost: digits(shipping),
+        currency, fx_to_kip: rate, shipping_cost: digits(shipping), sealed,
         lines: lines.map((l, i) => ({ product_id: ids[i], unit_price: digits(l.price), imeis: parseImeis(l.imeis) })),
       });
-      // New sealed phones need no checks: put them on sale now.
-      if (sealed) {
-        for (const imei of all) await api.checkIntake(imei, { icloud_off: true, blacklist_clear: true });
-      }
-      const text = `${t('received')}: ${r.devices} ${t('phonesReceived')}`;
+      // The phones are on their way: the branch confirms them (sealed ones then go straight on sale).
+      const text = `${t('sentToBranch')}: ${r.devices} ${t('phones')} · ${t('branchConfirms')}`;
       setOk(text);
       toast(text);
       setLines([emptyLine()]);
@@ -323,7 +320,7 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
             </Alert>
           )}
           <button className="btn primary lg block" disabled={busy || !count}>
-            <PackagePlus size={18} /> {t('receive')} · {count}
+            <PackagePlus size={18} /> {t('sendToBranch')} · {count}
           </button>
         </aside>
       </form>

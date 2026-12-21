@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -6,6 +6,7 @@ import {
   isValidImei, normalizeImei, DEVICE_STATUSES, GADGET_CATEGORIES, findDistrict, findProvince, formatKip, parseBcelThb, type BcelThb,
   type DeviceStatus, type GadgetCategory, PUSH_SERVICE, sendPush, type PushTarget, type VapidKeys,
 } from '@stock/shared';
+import { sendInviteEmail } from './invite-email';
 
 export interface Env {
   ASSETS: Fetcher;
@@ -15,6 +16,9 @@ export interface Env {
   /** Web push: the VAPID public key (a var) and its private scalar (a secret). */
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
+  /** Invitation emails through Resend: the API key (a secret) and the sender (a var, on a domain verified in Resend). */
+  RESEND_API_KEY?: string;
+  EMAIL_FROM?: string;
   API_RATE_LIMIT?: RateLimit;
 }
 
@@ -224,6 +228,27 @@ app.post('/purchases', async (c) => {
   const badImei = b.lines?.flatMap((l) => l.imeis).find((i) => !isValidImei(i));
   if (badImei) return c.json(bad(`IMEI ${badImei} is not valid`).body, 400);
   const r = await rpc(c.var.db, 'receive_purchase', { p: b });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
+});
+
+// Stock the owner sent that the branch has not confirmed yet (admins).
+app.get('/incoming', async (c) => {
+  const r = await rpc(c.var.db, 'incoming_stock', { p_branch: c.req.query('branch') || null });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
+});
+
+// The branch admin: these arrived.
+app.post('/incoming/confirm', async (c) => {
+  const b = await c.req.json<{ imeis?: unknown; gadget_shipments?: unknown }>().catch(() => ({} as { imeis?: unknown; gadget_shipments?: unknown }));
+  const imeis = Array.isArray(b.imeis) ? b.imeis.map((i) => normalizeImei(String(i))) : [];
+  const ships = Array.isArray(b.gadget_shipments) ? b.gadget_shipments.map(String) : [];
+  const badImei = imeis.find((i) => !isValidImei(i));
+  if (badImei) return c.json(bad(`IMEI ${badImei} is not valid`).body, 400);
+  if (ships.some((id) => !UUID.test(id))) return c.json(bad('delivery not found').body, 400);
+  if (!imeis.length && !ships.length) return c.json(bad('tick what arrived').body, 400);
+  const r = await rpc(c.var.db, 'confirm_incoming', { p_imeis: imeis, p_gadget_shipments: ships });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json(r.data);
 });
@@ -697,8 +722,42 @@ app.post('/invites', async (c) => {
   if (role !== 'super_admin' && !branch) return c.json(bad('pick a branch').body, 400);
   const { error } = await c.var.db.from('invites').insert({ email, name: b.name?.trim() || null, role, branch_id: branch });
   if (error) { const f = fail(error); return c.json(f.body, f.status); }
-  return c.json({ ok: true });
+  const sent = await emailInvite(c, { email, name: b.name?.trim() || null, role: role as Invite['role'], branch_id: branch });
+  return c.json({ ok: true, emailed: sent.sent, email_error: sent.sent ? undefined : sent.reason });
 });
+
+// The invitation again, for someone who has not signed in yet. The database's
+// rules decide whose invitations this person may see (and so send).
+app.post('/invites/:email/resend', async (c) => {
+  const email = decodeURIComponent(c.req.param('email')).trim().toLowerCase();
+  const { data, error } = await c.var.db.from('invites').select('email,name,role,branch_id').eq('email', email).maybeSingle();
+  if (error) { const f = fail(error); return c.json(f.body, f.status); }
+  if (!data) return c.json({ error: 'no invitation for this email' }, 404);
+  const sent = await emailInvite(c, data as Invite);
+  if (!sent.sent) return c.json({ error: sent.reason }, 502);
+  return c.json({ ok: true, emailed: true });
+});
+
+type Invite = { email: string; name: string | null; role: 'super_admin' | 'branch_admin' | 'staff'; branch_id: string | null };
+
+/** Emails an invitation: who invited them, their position and branch, and the link to sign in. */
+async function emailInvite(c: Context<{ Bindings: Env; Variables: Vars }>, inv: Invite) {
+  const [me, br] = await Promise.all([
+    rpc<{ name: string | null; email: string }>(c.var.db, 'my_profile'),
+    inv.branch_id ? c.var.db.from('branches').select('name').eq('id', inv.branch_id).maybeSingle() : Promise.resolve({ data: null }),
+  ]);
+  // The link goes to the address the invite was made from: the shop, or a local test run.
+  const origin = c.req.header('origin') ?? '';
+  const appUrl = origin === SITE || (isLocal(origin) && isLocal(new URL(c.req.url).origin)) ? origin : SITE;
+  return sendInviteEmail(c.env, {
+    to: inv.email,
+    name: inv.name,
+    role: inv.role,
+    branch: (br.data as { name?: string } | null)?.name ?? null,
+    invitedBy: me.data?.name || me.data?.email || null,
+    appUrl,
+  });
+}
 
 app.delete('/people/:email', async (c) => {
   const r = await rpc(c.var.db, 'remove_person', { p_email: decodeURIComponent(c.req.param('email')).toLowerCase() });

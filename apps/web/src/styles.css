@@ -664,7 +664,6 @@ html:lang(lo) .table th { text-transform: none; letter-spacing: 0; font-size: 12
   .pr-cost { grid-area: cost; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
   .pr-go { grid-area: go; color: var(--muted); }
 }
-.phone-row.no-cost .pr-cost { visibility: hidden; }
 
 /* ---------------------------------------------------------------- branches */
 .branch-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); }
@@ -1365,3 +1364,11 @@ html:lang(lo) .paper { line-height: 1.5; }
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
 }
 @media (max-width: 560px) { .card-head.wraps .head-tools { width: 100%; justify-content: space-between; } }
+
+/* Incoming stock: what the owner sent, ticked off as it arrives. */
+.incoming-tools { display: grid; gap: 12px; }
+.incoming-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.incoming-row { padding: 8px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); }
+.incoming-row .grow { min-width: 0; display: flex; flex-direction: column; }
+.incoming-row small { font-size: 12.5px; }
+.incoming-row.is-on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }

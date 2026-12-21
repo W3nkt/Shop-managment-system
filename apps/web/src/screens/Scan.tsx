@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
-  ArrowRight, Banknote, BatteryMedium, Camera, ClipboardCheck, History, Hourglass, LoaderCircle, ScanBarcode, Search, Store, Tag, Truck,
+  ArrowRight, Banknote, BatteryMedium, Camera, CheckCheck, ClipboardCheck, History, Hourglass, LoaderCircle, ScanBarcode, Search, ShieldCheck, Store, Tag, Truck,
 } from 'lucide-react';
 import {
-  DEVICE_STATUSES, DEVICE_TRANSITIONS, formatKip, isValidImei, normalizeImei, seesMoney, type Device, type DeviceSale, type DeviceStatus,
+  DEVICE_STATUSES, DEVICE_TRANSITIONS, formatKip, isValidImei, normalizeImei, seesCost, seesMoney, type Device, type DeviceSale, type DeviceStatus,
 } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { dateTime, useApp } from '../lib/app';
@@ -30,7 +30,7 @@ export function ScanScreen({ imei: fromRoute, bill: billRoute }: { imei: string 
   const [camera, setCamera] = useState(false);
   const [busy, setBusy] = useState(false);
   const [printNext, setPrintNext] = useState(false);
-  const money = seesMoney(me.role);
+  const cost = seesCost(me.role);
 
   async function lookup(raw: string) {
     setFound(null);
@@ -111,10 +111,12 @@ export function ScanScreen({ imei: fromRoute, bill: billRoute }: { imei: string 
                 <div className="mini-stat"><span><Store size={13} /> {t('branch')}</span><b>{d.branch_name}</b></div>
                 <div className="mini-stat"><span><Hourglass size={13} /> {t('daysInStock')}</span><b className={ageTone(d.days_in_stock) === 'neutral' ? undefined : `t-${ageTone(d.days_in_stock)}`}>{d.days_in_stock}</b></div>
                 {d.sale_price != null && <div className="mini-stat"><span><Tag size={13} /> {t('salePrice')}</span><b>{formatKip(d.sale_price, true)}</b></div>}
-                {money && d.landed_cost != null && <div className="mini-stat"><span><Banknote size={13} /> {t('cost')}</span><b>{formatKip(d.landed_cost, true)}</b></div>}
+                {d.floor_price != null && <div className="mini-stat"><span><ShieldCheck size={13} /> {t('floorPrice')}</span><b>{formatKip(d.floor_price, true)}</b></div>}
+                {cost && d.landed_cost != null && <div className="mini-stat"><span><Banknote size={13} /> {t('cost')}</span><b>{formatKip(d.landed_cost, true)}</b></div>}
                 {d.battery_health != null && <div className="mini-stat"><span><BatteryMedium size={13} /> {t('battery')}</span><b>{d.battery_health}%</b></div>}
                 {d.grade && <div className="mini-stat"><span>{t('grade')}</span><b>{d.grade}</b></div>}
               </div>
+              {d.status === 'incoming' && <IncomingNote imei={d.imei} onDone={done} />}
               {d.status === 'intake' && <IntakeForm imei={d.imei} onDone={done} />}
               {(d.status === 'in_stock' || d.status === 'reserved') && (
                 <SellForm key={d.imei} imei={d.imei} branchId={d.branch_id} salePrice={d.sale_price ?? null} floorPrice={d.floor_price ?? null}
@@ -161,6 +163,30 @@ export function ScanScreen({ imei: fromRoute, bill: billRoute }: { imei: string 
   );
 }
 
+/** On its way from the owner: an admin of the branch confirms it arrived. */
+function IncomingNote({ imei, onDone }: { imei: string; onDone: (m: string) => void }) {
+  const { t, me } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <div className="form section-top">
+      <Alert tone="info">{t('incomingPhoneNote')}</Alert>
+      {seesMoney(me.role) && (
+        <button type="button" className="btn primary" disabled={busy} onClick={async () => {
+          setErr(null); setBusy(true);
+          try {
+            await api.confirmIncoming({ imeis: [imei], gadget_shipments: [] });
+            await onDone(t('confirmedOk'));
+          } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+        }}>
+          {busy ? <LoaderCircle className="spin" size={18} aria-hidden /> : <CheckCheck size={18} aria-hidden />} {t('confirmReceived')}
+        </button>
+      )}
+      {err && <Alert>{err}</Alert>}
+    </div>
+  );
+}
+
 function IntakeForm({ imei, onDone }: { imei: string; onDone: (m: string) => void }) {
   const { t } = useApp();
   const [icloud, setIcloud] = useState(true);
@@ -200,7 +226,7 @@ function MoveForm({ device, onDone }: { device: Device; onDone: (m: string) => v
   const { t, me } = useApp();
   const [err, setErr] = useState<string | null>(null);
   // Selling, sending and taking back from a buyer have their own forms above.
-  const next = DEVICE_TRANSITIONS[device.status].filter((s) => s !== 'sold' && s !== 'out_for_delivery' &&
+  const next = device.status === 'incoming' ? [] : DEVICE_TRANSITIONS[device.status].filter((s) => s !== 'sold' && s !== 'out_for_delivery' &&
     !(s === 'returned' && (device.status === 'sold' || device.status === 'out_for_delivery')) &&
     (seesMoney(me.role) || (s !== 'supplier_return' && s !== 'written_off')));
   const canTransfer = seesMoney(me.role) && me.branches.length > 1 && ['in_stock', 'intake', 'quarantine', 'returned', 'in_repair'].includes(device.status);

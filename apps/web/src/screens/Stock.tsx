@@ -3,7 +3,7 @@ import {
   ArrowDownAZ, ArrowUpDown, ChevronRight, Hourglass, Layers, LayoutGrid, List, PackageCheck, PackagePlus, PackageSearch, ScanBarcode,
   Search, SlidersHorizontal, Store, Tag, TriangleExclamationPoint, Truck, X,
 } from 'lucide-react';
-import { formatKip, seesMoney, type Device, type DeviceStatus, type Product } from '@stock/shared';
+import { formatKip, seesCost, seesMoney, type Device, type DeviceStatus, type Product } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { useApp, useLoad } from '../lib/app';
 import { navigate } from '../lib/router';
@@ -14,6 +14,7 @@ import { Select } from '../components/Select';
 import { ScannerModal, imeiIn } from '../components/Scanner';
 import { PriceEdit, ReceiveScreen } from './Catalog';
 import { GadgetList, ReceiveGadgets, SellGadgets, StockKinds } from './Gadgets';
+import { IncomingActions, IncomingScreen } from './Incoming';
 
 const FILTERS: (DeviceStatus | 'all')[] = ['in_stock', 'reserved', 'out_for_delivery', 'intake', 'quarantine', 'returned', 'in_repair', 'all'];
 type View = 'models' | 'phones';
@@ -26,13 +27,23 @@ interface Group {
   devices: Device[];
   oldest: number;
   avgCost: number | null;
+  floors: number[]; // each phone's lowest price
   byBranch: [string, number][];
+}
+
+/** The lowest price of a model's phones: one figure, or the range when their costs differ. */
+function floorText(g: Group): string {
+  if (!g.floors.length) return g.product?.floor_price != null ? formatKip(g.product.floor_price, true) : '–';
+  const lo = Math.min(...g.floors), hi = Math.max(...g.floors);
+  return lo === hi ? formatKip(lo, true) : `${formatKip(lo, true)} – ${formatKip(hi, true)}`;
 }
 
 export function StockScreen({ param }: { param: string | null }) {
   const { me } = useApp();
-  if (param === 'add' && seesMoney(me.role)) return <ReceiveScreen onBack={() => navigate('stock')} />;
-  if (param === 'gadget-receive' && seesMoney(me.role)) return <ReceiveGadgets />;
+  // The owner buys stock and sends it to a branch; the branch admin confirms what arrives.
+  if (param === 'add' && seesCost(me.role)) return <ReceiveScreen onBack={() => navigate('stock')} />;
+  if (param === 'gadget-receive' && seesCost(me.role)) return <ReceiveGadgets />;
+  if (param === 'incoming' && seesMoney(me.role)) return <IncomingScreen />;
   if (param === 'gadget-sell') return <SellGadgets />;
   if (param === 'gadgets') return <GadgetList />;
   return <StockList />;
@@ -41,6 +52,7 @@ export function StockScreen({ param }: { param: string | null }) {
 function StockList() {
   const { t, me, branch } = useApp();
   const money = seesMoney(me.role);
+  const cost = seesCost(me.role);
   const [status, setStatus] = useState<DeviceStatus | 'all'>('in_stock');
   const [query, setQuery] = useState('');
   const search = useDebounced(query.trim(), 300);
@@ -68,13 +80,14 @@ function StockList() {
         id, product: productById.get(id), name: ds[0].product_name, devices: ds,
         oldest: Math.max(...ds.map((d) => d.days_in_stock)),
         avgCost: costs.length ? Math.round(costs.reduce((a, b) => a + b, 0) / costs.length) : null,
+        floors: ds.map((d) => d.floor_price).filter((f): f is number => f != null),
         byBranch: [...per.entries()].sort((a, b) => b[1] - a[1]),
       };
     });
     // Models with nothing left, so the owner sees what to reorder.
     if (showEmpty && status === 'in_stock' && !search) {
       for (const p of products.data?.products ?? []) {
-        if (!map.has(p.id)) out.push({ id: p.id, product: p, name: p.name, devices: [], oldest: 0, avgCost: null, byBranch: [] });
+        if (!map.has(p.id)) out.push({ id: p.id, product: p, name: p.name, devices: [], oldest: 0, avgCost: null, floors: [], byBranch: [] });
       }
     }
     return out.sort((a, b) =>
@@ -97,14 +110,12 @@ function StockList() {
   return (
     <>
       <PageHeader title={t('stock')} subtitle={t('stockSubtitle')}
-        actions={money ? (
-          <button className="btn primary" onClick={() => navigate('stock', 'add')}><PackagePlus size={18} aria-hidden /> {t('addStock')}</button>
-        ) : undefined} />
+        actions={money ? <IncomingActions /> : undefined} />
       <StockKinds value="phones" />
 
       <div className="stats">
         <Stat icon={PackageCheck} tone="success" label={t('readyToSell')} value={c?.ready ?? '–'} active={status === 'in_stock'} onClick={() => setStatus('in_stock')}
-          foot={money && summary.data?.stock_value != null ? <>{t('stockValue')} {formatKip(summary.data.stock_value, true)}</> : `${summary.data?.stock_units ?? '–'} ${t('phones')}`} />
+          foot={cost && summary.data?.stock_value != null ? <>{t('stockValue')} {formatKip(summary.data.stock_value, true)}</> : `${summary.data?.stock_units ?? '–'} ${t('phones')}`} />
         <Stat icon={Tag} tone="info" label={t('reserved')} value={c?.reserved ?? '–'} active={status === 'reserved'} onClick={() => setStatus('reserved')} />
         <Stat icon={Truck} tone="violet" label={t('delivering')} value={c?.delivering ?? '–'} active={status === 'out_for_delivery'} onClick={() => setStatus('out_for_delivery')} />
         <Stat icon={TriangleExclamationPoint} tone="warn" label={t('issues')} value={c?.issues ?? '–'}
@@ -156,12 +167,12 @@ function StockList() {
         <div className="card">
           <EmptyState icon={PackageSearch} title={search ? t('noMatch') : t('noData')} text={search ? `“${search}”` : undefined}
             action={search ? <button className="btn" onClick={() => setQuery('')}><X size={16} /> {t('clearSearch')}</button>
-              : money && status === 'in_stock' ? <button className="btn primary" onClick={() => navigate('stock', 'add')}><PackagePlus size={18} /> {t('addStock')}</button> : undefined} />
+              : cost && status === 'in_stock' ? <button className="btn primary" onClick={() => navigate('stock', 'add')}><PackagePlus size={18} /> {t('addStock')}</button> : undefined} />
         </div>
       ) : view === 'models' ? (
         <div className="col gap" style={{ opacity: list.loading ? 0.6 : 1, transition: 'opacity .2s' }}>
           <div className="model-grid">
-            {groups.map((g) => <ModelCard key={g.id} g={g} money={money} allBranches={branch === null && me.role === 'super_admin'} onOpen={() => setOpen(g)} lowAlert={status === 'in_stock'} />)}
+            {groups.map((g) => <ModelCard key={g.id} g={g} cost={cost} allBranches={branch === null && me.role === 'super_admin'} onOpen={() => setOpen(g)} lowAlert={status === 'in_stock'} />)}
           </div>
           {status === 'in_stock' && !search && (
             <label className="check" style={{ alignSelf: 'flex-start' }}>
@@ -171,7 +182,7 @@ function StockList() {
         </div>
       ) : (
         <section className="card flush" style={{ opacity: list.loading ? 0.6 : 1, transition: 'opacity .2s' }}>
-          <PhoneList devices={phones} productById={productById} money={money} />
+          <PhoneList devices={phones} productById={productById} cost={cost} />
         </section>
       )}
 
@@ -184,7 +195,8 @@ function StockList() {
               <div className="kv grow">
                 <div className="meta-item"><span>{t(status === 'all' ? 'phones' : STATUS_META[status].label)}</span><b className="hero-number" style={{ fontSize: 26 }}>{open.devices.length}</b></div>
                 <div className="meta-item"><span>{t('salePrice')}</span><b>{open.product?.sale_price != null ? formatKip(open.product.sale_price, true) : '–'}</b></div>
-                {money && <div className="meta-item"><span>{t('avgCost')}</span><b>{open.avgCost != null ? formatKip(open.avgCost, true) : '–'}</b></div>}
+                <div className="meta-item"><span>{t('floorPrice')}</span><b>{floorText(open)}</b></div>
+                {cost && <div className="meta-item"><span>{t('avgCost')}</span><b>{open.avgCost != null ? formatKip(open.avgCost, true) : '–'}</b></div>}
               </div>
             </div>
             {open.byBranch.length > 1 && (
@@ -202,7 +214,7 @@ function StockList() {
             )}
             {open.devices.length ? (
               <div className="card flush" style={{ boxShadow: 'none' }}>
-                <PhoneList devices={open.devices} productById={productById} money={money} />
+                <PhoneList devices={open.devices} productById={productById} cost={cost} />
               </div>
             ) : (
               <EmptyState icon={PackageSearch} title={t('outOfStock')} />
@@ -214,7 +226,7 @@ function StockList() {
   );
 }
 
-function ModelCard({ g, money, allBranches, onOpen, lowAlert }: { g: Group; money: boolean; allBranches: boolean; onOpen: () => void; lowAlert: boolean }) {
+function ModelCard({ g, cost, allBranches, onOpen, lowAlert }: { g: Group; cost: boolean; allBranches: boolean; onOpen: () => void; lowAlert: boolean }) {
   const { t } = useApp();
   const p = g.product;
   const n = g.devices.length;
@@ -239,10 +251,10 @@ function ModelCard({ g, money, allBranches, onOpen, lowAlert }: { g: Group; mone
       </div>
       <div className="model-meta">
         <div className="meta-item"><span>{t('salePrice')}</span><b>{p?.sale_price != null ? formatKip(p.sale_price, true) : '–'}</b></div>
-        {money ? (
+        {cost ? (
           <div className="meta-item"><span>{t('avgCost')}</span><b>{g.avgCost != null ? formatKip(g.avgCost, true) : '–'}</b></div>
         ) : (
-          <div className="meta-item"><span>{t('floorPrice')}</span><b>{p?.floor_price != null ? formatKip(p.floor_price, true) : '–'}</b></div>
+          <div className="meta-item"><span>{t('floorPrice')}</span><b>{floorText(g)}</b></div>
         )}
         <div className="meta-item">
           <span>{t('oldest')}</span>
@@ -258,21 +270,22 @@ function ModelCard({ g, money, allBranches, onOpen, lowAlert }: { g: Group; mone
   );
 }
 
-function PhoneList({ devices, productById, money }: { devices: Device[]; productById: Map<string, Product>; money: boolean }) {
+function PhoneList({ devices, productById, cost }: { devices: Device[]; productById: Map<string, Product>; cost: boolean }) {
   const { t } = useApp();
   return (
     <>
       <div className="phone-head" aria-hidden="true">
         <span /><span>{t('model')}</span><span>IMEI</span><span>{t('status')}</span><span>{t('branch')}</span><span>{t('daysInStock')}</span>
-        <span className="r">{money ? t('cost') : ''}</span><span />
+        <span className="r">{cost ? t('cost') : t('floorPrice')}</span><span />
       </div>
       <ul className="phone-list">
         {devices.map((d) => {
           const p = productById.get(d.product_id);
           const tone = ageTone(d.days_in_stock);
+          const shown = cost ? d.landed_cost : d.floor_price;
           return (
             <li key={d.id}>
-              <button type="button" className={`phone-row${money ? '' : ' no-cost'}`} onClick={() => navigate('scan', d.imei)} title={t('openPhone')}>
+              <button type="button" className="phone-row" onClick={() => navigate('scan', d.imei)} title={t('openPhone')}>
                 <span className="pr-art"><PhoneArt model={p?.model ?? d.product_name} colour={p?.colour ?? d.product_name} size={36} /></span>
                 <span className="pr-name ellipsis">
                   {p?.model ?? d.product_name}
@@ -282,7 +295,7 @@ function PhoneList({ devices, productById, money }: { devices: Device[]; product
                 <span className="pr-status"><StatusPill status={d.status} /></span>
                 <span className="pr-branch ellipsis">{d.branch_name}</span>
                 <span className={`pr-age${tone === 'neutral' ? ' muted' : ` t-${tone}`}`}><Hourglass size={13} aria-hidden /> {dayCount(d.days_in_stock, t)}</span>
-                <span className="pr-cost">{money && d.landed_cost != null ? formatKip(d.landed_cost, true) : '–'}</span>
+                <span className="pr-cost">{shown != null ? formatKip(shown, true) : '–'}</span>
                 <ChevronRight className="pr-go" size={16} aria-hidden />
               </button>
             </li>

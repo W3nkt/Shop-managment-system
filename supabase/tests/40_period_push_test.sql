@@ -5,12 +5,12 @@
 -- ---- custom period
 reset role; select pg_temp.as_user(2); set role authenticated;
 select ((now() at time zone app_tz())::date)::text as today \gset
-select pg_temp.check((dashboard('custom', null, :'today', :'today') ->> 'gross_profit')::bigint
-                     = (dashboard('today') ->> 'gross_profit')::bigint, 'today picked by hand = today');
+select pg_temp.check((dashboard('custom', null, :'today', :'today') ->> 'revenue')::bigint
+                     = (dashboard('today') ->> 'revenue')::bigint, 'today picked by hand = today');
 select pg_temp.check(jsonb_array_length(sales_log('custom', null, :'today', :'today'))
                      = jsonb_array_length(sales_log('today')), 'the sales list agrees');
 select pg_temp.check(jsonb_array_length(sales_log('custom', null, '2025-01-01', '2025-01-31')) = 0, 'nothing sold in January 2025');
-select pg_temp.check((dashboard('custom', null, '2025-01-01', '2025-01-31') ->> 'gross_profit')::bigint = 0, 'no profit then');
+select pg_temp.check((dashboard('custom', null, '2025-01-01', '2025-01-31') ->> 'revenue')::bigint = 0, 'no revenue then');
 select pg_temp.check(jsonb_array_length(dashboard('custom', null, '2025-01-15', '2025-06-10') -> 'daily_profit') = 6,
                      'a long period counts months: January to June');
 select pg_temp.check(jsonb_array_length(dashboard('custom', null, '2025-01-01', '2025-01-31') -> 'daily_profit') = 31,

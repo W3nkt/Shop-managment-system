@@ -38,16 +38,55 @@ select pg_temp.check(jsonb_array_length(my_profile() -> 'branches') = 1, 'branch
 reset role; select pg_temp.as_user(3); set role authenticated; select my_profile();
 reset role; select pg_temp.as_user(4); set role authenticated; select my_profile();
 
--- ---- branch admin A receives a THB batch into Branch A
-reset role; select pg_temp.as_user(2); set role authenticated;
+-- ---- the super admin buys a THB batch and sends it to Branch A
+reset role; select pg_temp.as_user(1); set role authenticated;
 select pg_temp.check((receive_purchase('{
-  "supplier_id": "10000000-0000-0000-0000-000000000001", "invoice_no": "INV-1", "currency": "THB",
+  "branch_id": "b0000000-0000-0000-0000-00000000000a", "supplier_id": "10000000-0000-0000-0000-000000000001", "invoice_no": "INV-1", "currency": "THB",
   "fx_to_kip": 680, "shipping_cost": 700,
   "lines": [
     {"product_id": "20000000-0000-0000-0000-000000000001", "unit_price": 30000, "imeis": ["490154203237518", "356938035643809"]},
     {"product_id": "20000000-0000-0000-0000-000000000002", "unit_price": 10000, "imeis": ["35-209900-176148-1"]}
   ]}'::jsonb) ->> 'devices')::int = 3, 'batch of 3 phones received');
-select pg_temp.check((list_devices('intake') -> 0 ->> 'landed_cost') is not null, 'branch admin sees cost');
+
+-- ---- Branch A checks what arrived and confirms it
+reset role; select pg_temp.as_user(2); set role authenticated;
+select pg_temp.check(jsonb_array_length(incoming_stock() -> 'phones') = 3, 'Branch A sees the 3 phones on their way');
+select pg_temp.check(jsonb_array_length(list_devices('intake')) = 0, 'they are not in stock before the branch confirms');
+select pg_temp.check((dashboard('today') -> 'counts' ->> 'incoming')::int = 3, 'the dashboard says 3 to confirm');
+do $$ begin
+  perform change_status('490154203237518', 'intake');
+  raise exception 'should not get here';
+exception when sqlstate '22023' then raise notice 'ok: an incoming phone is confirmed on its own screen';
+end $$;
+do $$ begin
+  perform receive_purchase('{"branch_id": "b0000000-0000-0000-0000-00000000000a", "supplier_id": "10000000-0000-0000-0000-000000000001", "currency": "LAK",
+    "lines": [{"product_id": "20000000-0000-0000-0000-000000000001", "unit_price": 1, "imeis": ["353918050398474"]}]}');
+  raise exception 'should not get here';
+exception when insufficient_privilege then raise notice 'ok: a branch admin does not receive stock (its cost is the owner''s)';
+end $$;
+reset role; select pg_temp.as_user(3); set role authenticated;
+do $$ begin
+  perform confirm_incoming(array['490154203237518']);
+  raise exception 'should not get here';
+exception when insufficient_privilege then raise notice 'ok: staff do not confirm deliveries';
+end $$;
+reset role; select pg_temp.as_user(4); set role authenticated;
+do $$ begin
+  perform confirm_incoming(array['490154203237518']);
+  raise exception 'should not get here';
+exception when insufficient_privilege or sqlstate 'P0002' then raise notice 'ok: nor does another branch';
+end $$;
+reset role; select pg_temp.as_user(2); set role authenticated;
+select pg_temp.check((confirm_incoming(array['490154203237518', '356938035643809', '35-209900-176148-1']) ->> 'phones')::int = 3,
+                     'admin A confirms the 3 phones arrived');
+select pg_temp.check(jsonb_array_length(incoming_stock() -> 'phones') = 0, 'nothing left to confirm');
+select pg_temp.check(jsonb_array_length(list_devices('intake')) = 3, 'the 3 phones wait for the intake check');
+do $$ begin
+  perform confirm_incoming(array['490154203237518']);
+  raise exception 'should not get here';
+exception when sqlstate '22023' then raise notice 'ok: a phone is confirmed once';
+end $$;
+select pg_temp.check((list_devices('intake') -> 0 ->> 'landed_cost') is null, 'a branch admin does not see the cost');
 reset role;
 select pg_temp.check((select bool_and(branch_id = 'b0000000-0000-0000-0000-00000000000a') from devices), 'stock lands in the admin''s branch');
 select pg_temp.check((select landed_cost from devices where imei = '490154203237518') = round((30000 + 700 * 30000 / 70000.0) * 680),

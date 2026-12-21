@@ -15,7 +15,8 @@ const MAX_CODE = 10;
 // (Supabase > Authentication > Attack Protection > CAPTCHA, provider Turnstile).
 const CAPTCHA_SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) ?? '';
 export function Login() {
-  const [email, setEmail] = useState('');
+  // The invitation email's link carries the address: ?email=…
+  const [email, setEmail] = useState(() => new URLSearchParams(window.location.search).get('email')?.trim().toLowerCase() ?? '');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);

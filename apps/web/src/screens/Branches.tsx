@@ -1,7 +1,7 @@
 import { forwardRef, lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import {
   Banknote, CalendarCheck, CalendarClock, CalendarDays, ChevronRight, Clock, Contact, ExternalLink, FileText, Link, LoaderCircle, LocateFixed,
-  Mail, Map as MapIcon, MapPin, MapPinned, MessageCircle, Navigation, PackageCheck, Phone, Plus, Save, Shield, Sparkles, Store,
+  Mail, Map as MapIcon, Send, MapPin, MapPinned, MessageCircle, Navigation, PackageCheck, Phone, Plus, Save, Shield, Sparkles, Store,
   Sunrise, Sunset, Trash, Upload, User, UserPlus, Users, Wallet,
   type LucideIcon, type LucideProps,
 } from 'lucide-react';
@@ -490,6 +490,13 @@ export function PeopleCard({ branchId }: { branchId: string | null }) {
                 <span className="sub ellipsis">{p.name ? p.email : roleName(p.role)}</span>
               </div>
               {!p.signed_in && <Badge tone="warn" icon={Mail}>{t('invited')}</Badge>}
+              {!p.signed_in && (
+                <button type="button" className="icon-btn sm" aria-label={`${t('resendInvite')}: ${p.email}`} title={t('resendInvite')}
+                  onClick={async () => {
+                    setErr(null);
+                    try { await api.resendInvite(p.email); toast(`${t('inviteEmailed')}: ${p.email}`); } catch (x) { setErr((x as Error).message); }
+                  }}><Send size={16} /></button>
+              )}
               <Badge tone={p.role === 'staff' ? 'neutral' : 'violet'} icon={p.role === 'staff' ? User : Shield}><span className="hide-sm">{roleName(p.role)}</span></Badge>
               {canRemove(p.role, p.email) && (
                 <button type="button" className="icon-btn sm" aria-label={`${t('remove')} ${p.name ?? p.email}`} title={t('remove')}
@@ -508,10 +515,11 @@ export function PeopleCard({ branchId }: { branchId: string | null }) {
         setErr(null);
         setBusy(true);
         try {
-          await api.invite({ email, name: name || undefined, role, branch_id: branchId });
+          const r = await api.invite({ email, name: name || undefined, role, branch_id: branchId });
           setEmail(''); setName('');
           list.reload();
-          toast(`${t('invite')} ✓`);
+          if (r.emailed) toast(`${t('inviteEmailed')}: ${email}`);
+          else { toast(`${t('invite')} ✓`); setErr(`${t('inviteNotEmailed')} (${r.email_error ?? ''})`); }
         } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
       }}>
         <div>

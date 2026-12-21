@@ -6,7 +6,7 @@ import {
   X, type LucideIcon,
 } from 'lucide-react';
 import {
-  formatKip, formatThb, GADGET_CATEGORIES, placeLabel, seesMoney,
+  formatKip, formatThb, GADGET_CATEGORIES, placeLabel, seesCost, seesMoney,
   type Bill, type PaymentType, type BillGadget, type Currency, type Gadget, type GadgetCategory, type GadgetMoveKind, type NewGadget, type TextKey,
 } from '@stock/shared';
 import { api } from '../lib/supabase';
@@ -21,6 +21,7 @@ import {
 import { Select, type SelectOption } from '../components/Select';
 import { ScannerModal } from '../components/Scanner';
 import { PrintModal, type PrintDoc } from './Print';
+import { IncomingActions } from './Incoming';
 import { PayCurrency, payFields, thbDue, useThbQuote } from '../components/Baht';
 import { GadgetPhotoButton, ParcelPhotos, Photo } from '../components/Photos';
 import {
@@ -117,14 +118,14 @@ export function GadgetList() {
         actions={(
           <>
             <button className="btn" onClick={() => navigate('stock', 'gadget-sell')}><ShoppingCart size={18} aria-hidden /> {t('sellGadgets')}</button>
-            {admin && <button className="btn primary" onClick={() => navigate('stock', 'gadget-receive')}><PackagePlus size={18} aria-hidden /> {t('receiveGadgets')}</button>}
+            {admin && <IncomingActions gadgets />}
           </>
         )} />
       <StockKinds value="gadgets" />
 
       <div className="stats">
         <Stat icon={Headphones} tone="success" label={t('gInStock')} value={list.data ? units : '–'} active={filter === 'all'} onClick={() => setFilter('all')}
-          foot={admin ? <>{t('stockValue')} {formatKip(all.reduce((a, g) => a + (g.stock_value ?? 0), 0), true)}</> : `${all.filter((g) => g.qty > 0).length} ${t('gKinds')}`} />
+          foot={seesCost(me.role) ? <>{t('stockValue')} {formatKip(all.reduce((a, g) => a + (g.stock_value ?? 0), 0), true)}</> : `${all.filter((g) => g.qty > 0).length} ${t('gKinds')}`} />
         <Stat icon={TriangleExclamationPoint} tone="warn" label={t('lowStock')} value={list.data ? all.filter(isLow).length : '–'}
           active={filter === 'low'} onClick={() => setFilter('low')} />
         <Stat icon={PackageSearch} tone="danger" label={t('outOfStock')} value={list.data ? all.filter(isOut).length : '–'}
@@ -177,7 +178,7 @@ export function GadgetList() {
       ) : (
         <div className="model-grid" style={{ opacity: list.loading ? 0.6 : 1, transition: 'opacity .2s' }}>
           {shown.map((g) => (
-            <GadgetCard key={g.id} g={g} admin={admin} allBranches={branch === null && me.role === 'super_admin'} onOpen={() => setOpenId(g.id)} />
+            <GadgetCard key={g.id} g={g} cost={seesCost(me.role)} allBranches={branch === null && me.role === 'super_admin'} onOpen={() => setOpenId(g.id)} />
           ))}
         </div>
       )}
@@ -188,7 +189,7 @@ export function GadgetList() {
   );
 }
 
-function GadgetCard({ g, admin, allBranches, onOpen }: { g: Gadget; admin: boolean; allBranches: boolean; onOpen: () => void }) {
+function GadgetCard({ g, cost, allBranches, onOpen }: { g: Gadget; cost: boolean; allBranches: boolean; onOpen: () => void }) {
   const { t } = useApp();
   return (
     <button type="button" className={`model-card${g.qty ? '' : ' is-empty'}`} onClick={onOpen}>
@@ -208,7 +209,7 @@ function GadgetCard({ g, admin, allBranches, onOpen }: { g: Gadget; admin: boole
       </div>
       <div className="model-meta">
         <div className="meta-item"><span>{t('salePrice')}</span><b>{money(g.sale_price)}</b></div>
-        {admin ? (
+        {cost ? (
           <>
             <div className="meta-item"><span>{t('avgCost')}</span><b>{money(g.avg_cost)}</b></div>
             <div className="meta-item"><span>{t('stockValue')}</span><b>{money(g.stock_value)}</b></div>
@@ -259,7 +260,7 @@ function GadgetModal({ g, onClose, onChanged, onEdit }: {
               <div className="meta-item"><span>{t('gInStock')}</span><b className="hero-number" style={{ fontSize: 26 }}>{g.qty}</b></div>
               <div className="meta-item"><span>{t('salePrice')}</span><b>{money(g.sale_price)}</b></div>
               <div className="meta-item"><span>{t('floorPrice')}</span><b>{money(g.floor_price)}</b></div>
-              {admin && <div className="meta-item"><span>{t('avgCost')}</span><b>{money(g.avg_cost)}</b></div>}
+              {seesCost(me.role) && <div className="meta-item"><span>{t('avgCost')}</span><b>{money(g.avg_cost)}</b></div>}
             </div>
           </div>
           {g.by_branch.length > 1 && (
@@ -559,7 +560,7 @@ export function ReceiveGadgets() {
         currency, fx_to_kip: rate, shipping_cost: ship,
         lines: lines.map((l) => ({ gadget_id: l.gadget_id, qty: Number(l.qty), unit_price: digits(l.price) })),
       });
-      toast(`${t('received')}: ${r.units} ${t('pcs')}`);
+      toast(`${t('sentToBranch')}: ${r.units} ${t('pcs')} · ${t('branchConfirms')}`);
       setLines([blankLine()]);
       setInvoice('');
       setShipping('');
@@ -670,7 +671,7 @@ export function ReceiveGadgets() {
           </div>
           {err && <Alert>{err}</Alert>}
           <button className="btn primary lg block" disabled={busy || !units}>
-            {busy ? <LoaderCircle className="spin" size={18} /> : <PackagePlus size={18} />} {t('receive')} · {units}
+            {busy ? <LoaderCircle className="spin" size={18} /> : <PackagePlus size={18} />} {t('sendToBranch')} · {units}
           </button>
         </aside>
       </form>

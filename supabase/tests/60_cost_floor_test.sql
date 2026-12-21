@@ -2,13 +2,15 @@
 -- Runs after 50_activity_test.sql (same session: pg_temp helpers).
 \set ON_ERROR_STOP 1
 
--- ---- admin A receives two used iPhone 15s at 20,000 baht, no shipping: 13,600,000 kip each
-reset role; select pg_temp.as_user(2); set role authenticated;
+-- ---- the owner sends two used iPhone 15s at 20,000 baht, no shipping: 13,600,000 kip each
+reset role; select pg_temp.as_user(1); set role authenticated;
 select receive_purchase('{
-  "supplier_id": "10000000-0000-0000-0000-000000000001", "invoice_no": "INV-FLOOR", "currency": "THB",
+  "branch_id": "b0000000-0000-0000-0000-00000000000a", "supplier_id": "10000000-0000-0000-0000-000000000001", "invoice_no": "INV-FLOOR", "currency": "THB",
   "fx_to_kip": 680, "shipping_cost": 0,
   "lines": [{"product_id": "20000000-0000-0000-0000-000000000002", "unit_price": 20000,
              "imeis": ["353456789012306", "353456789012371"]}]}'::jsonb);
+reset role; select pg_temp.as_user(2); set role authenticated;
+select confirm_incoming(array['353456789012306', '353456789012371']);
 select check_intake('353456789012306', true, true);
 select check_intake('353456789012371', true, true);
 select pg_temp.check((price_rules() ->> 'floor_margin_pct')::numeric = 5, 'the margin starts at 5%');
@@ -78,3 +80,39 @@ select pg_temp.check((select status from devices where imei = '353456789012371')
 update settings set value = '"abc"' where key = 'floor_margin_pct';
 select pg_temp.check(floor_margin() = 0, 'a margin that is not a number counts as 0');
 update settings set value = '10' where key = 'floor_margin_pct';
+
+-- ---- cost is the owner's alone: branch admins and staff see the lowest price
+select pg_temp.as_user(2); set role authenticated;
+select pg_temp.check(not exists (select 1 from jsonb_array_elements(list_devices()) e where e ->> 'landed_cost' is not null),
+                     'a branch admin never sees what a phone cost');
+select pg_temp.check((select (e ->> 'floor_price')::bigint from jsonb_array_elements(list_devices(null, '353456789012306')) e)
+                     = 16000000, 'but sees its lowest price');
+select pg_temp.check(dashboard('month') ->> 'stock_value' is null and dashboard('month') ->> 'gadget_stock_value' is null,
+                     'nor the value of the stock');
+select pg_temp.check(dashboard('month') ->> 'revenue' is not null, 'sees the revenue');
+select pg_temp.check(dashboard('month') ->> 'gross_profit' is null and dashboard('month') ->> 'margin_pct' is null
+                     and not exists (select 1 from jsonb_array_elements(dashboard('month') -> 'daily_profit') e where e ->> 'profit' is not null),
+                     'but not the profit');
+select pg_temp.check(exists (select 1 from jsonb_array_elements(dashboard('month') -> 'daily_profit') e where (e ->> 'revenue')::bigint > 0),
+                     'revenue by day'); 
+select pg_temp.check(not exists (select 1 from jsonb_array_elements(list_gadgets()) e where e ->> 'avg_cost' is not null),
+                     'nor what a gadget cost');
+select pg_temp.check((select count(*) from purchases) = 0 and (select count(*) from purchase_lines) = 0,
+                     'nor the purchase records');
+reset role; select pg_temp.as_user(3); set role authenticated;
+select pg_temp.check((select (e ->> 'floor_price')::bigint from jsonb_array_elements(list_devices(null, '353456789012306')) e)
+                     = 16000000, 'staff see the lowest price too');
+reset role; select pg_temp.as_user(1); set role authenticated;
+select pg_temp.check((select (e ->> 'landed_cost')::bigint from jsonb_array_elements(list_devices(null, '353456789012306')) e)
+                     = 13600000, 'the super admin sees the cost');
+select pg_temp.check(dashboard('month') ->> 'stock_value' is not null, 'and the value of the stock');
+select pg_temp.check((select count(*) from purchases) > 0, 'and the purchase records');
+
+-- ---- a sealed batch goes on sale once the branch confirms it
+select receive_purchase('{"branch_id": "b0000000-0000-0000-0000-00000000000a", "supplier_id": "10000000-0000-0000-0000-000000000001",
+  "invoice_no": "INV-SEALED", "currency": "LAK", "sealed": true,
+  "lines": [{"product_id": "20000000-0000-0000-0000-000000000001", "unit_price": 25000000, "imeis": ["353918050398474"]}]}'::jsonb);
+reset role; select pg_temp.as_user(2); set role authenticated;
+select confirm_incoming(array['353918050398474']);
+reset role;
+select pg_temp.check((select status from devices where imei = '353918050398474') = 'in_stock', 'a sealed phone is on sale once confirmed');

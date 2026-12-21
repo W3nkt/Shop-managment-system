@@ -17,8 +17,15 @@ end $$;
 -- ---- admin A adds a gadget and receives 10 into Branch A
 reset role; select pg_temp.as_user(2); set role authenticated;
 select save_gadget('{"category": "charger", "name": "20W USB-C", "brand": "Anker", "sale_price": 150000}') ->> 'id' as gadget_id \gset
-select receive_gadgets(jsonb_build_object('currency', 'LAK', 'fx_to_kip', 1,
+reset role; select pg_temp.as_user(1); set role authenticated;
+select receive_gadgets(jsonb_build_object('branch_id', 'b0000000-0000-0000-0000-00000000000a', 'currency', 'LAK', 'fx_to_kip', 1,
   'lines', jsonb_build_array(jsonb_build_object('gadget_id', :'gadget_id', 'qty', 10, 'unit_price', 90000))));
+reset role; select pg_temp.as_user(2); set role authenticated;
+select pg_temp.check((select coalesce(sum(qty), 0) from gadget_stock where gadget_id = :'gadget_id') = 0,
+                     'sent gadgets do not count before the branch confirms');
+select pg_temp.check((confirm_incoming('{}', array[(incoming_stock() -> 'gadgets' -> 0 ->> 'id')::uuid]) ->> 'units')::int = 10,
+                     'admin A confirms the 10 gadgets');
+select pg_temp.check((select qty from gadget_stock where gadget_id = :'gadget_id') = 10, 'now Branch A has 10');
 
 -- ---- gadget photo: admins add it in the gadget's folder; staff only look
 insert into storage.objects (bucket_id, name) values ('gadget-photos', :'gadget_id' || '/a1.jpg');
@@ -124,8 +131,8 @@ select sell_gadgets(jsonb_build_object('payment', 'cash', 'currency', 'THB', 'th
   'lines', jsonb_build_array(jsonb_build_object('gadget_id', :'gadget_id', 'qty', 1, 'price', 150000)))) as shop_order \gset
 select pg_temp.check((select paid_thb from orders where id = :'shop_order') = 225, '150,000 kip at 668.91 = 225 baht');
 
--- ---- dashboard (admin): the delivered COD parcel and the counter sale count, with the baht extra
-reset role; select pg_temp.as_user(2); set role authenticated;
-select pg_temp.check((dashboard('today') ->> 'fx_gain')::bigint = (select fx_gain from orders where id = :'shop_order'),
+-- ---- dashboard (owner): the delivered COD parcel and the counter sale count, with the baht extra
+reset role; select pg_temp.as_user(1); set role authenticated;
+select pg_temp.check((dashboard('today', 'b0000000-0000-0000-0000-00000000000a') ->> 'fx_gain')::bigint = (select fx_gain from orders where id = :'shop_order'),
                      'only the counter sale''s baht extra counts (the failed parcel''s does not)');
 reset role;

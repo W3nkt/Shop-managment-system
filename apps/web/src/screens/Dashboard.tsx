@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import {
-  Banknote, CalendarRange, ChartColumn, ChevronLeft, ChevronRight, ChartPie, CircleCheck, Clock, PackageCheck, PackageX, Percent, ReceiptText, Smartphone, Store, Table2, Tag,
+  Banknote, CalendarRange, ChartColumn, ChevronLeft, ChevronRight, ChartPie, CircleCheck, Clock, Layers, PackageCheck, PackageX, Percent, ReceiptText, Smartphone, Store, Table2, Tag,
   TrendingUp, Truck, TriangleExclamationPoint, Undo2, Wallet,
 } from 'lucide-react';
-import { formatKip, formatThb, placeLabel, seesMoney, type Dashboard, type DayRange, type Period, type SaleRow, type SaleState } from '@stock/shared';
+import { formatKip, formatThb, placeLabel, seesCost, seesMoney, type Dashboard, type DayRange, type Period, type SaleRow, type SaleState } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { dateTime, shortDate, useApp, useLoad, weekdayDate } from '../lib/app';
 import { CourierLogo } from '../components/CourierLogo';
@@ -22,6 +22,7 @@ export function DashboardScreen() {
   const picked = period === 'custom' ? range : null;
   const { data: d, error, loading } = useLoad(() => api.dashboard(period, branch, picked), [period, branch, picked?.from, picked?.to]);
   const money = seesMoney(me.role);
+  const cost = seesCost(me.role);
 
   return (
     <>
@@ -45,9 +46,9 @@ export function DashboardScreen() {
         </>
       ) : (
         <div className="stack" style={{ opacity: loading ? 0.6 : 1, transition: 'opacity .2s' }}>
-          <Kpis d={d} money={money} />
+          <Kpis d={d} money={money} cost={cost} />
           <div className="grid-main eq">
-            {money ? <ProfitCard key={period} d={d} period={period} /> : <StockCard d={d} />}
+            {money ? <ProfitCard key={period} d={d} period={period} revenue={!cost} /> : <StockCard d={d} />}
             {money ? <StockCard d={d} /> : <CodCard d={d} />}
           </div>
           <div className="grid grid-2 eq">
@@ -61,8 +62,24 @@ export function DashboardScreen() {
   );
 }
 
-function Kpis({ d, money }: { d: Dashboard; money: boolean }) {
+function Kpis({ d, money, cost }: { d: Dashboard; money: boolean; cost: boolean }) {
   const { t } = useApp();
+  const sold = <>{d.units_sold} {t('unitsSold')}{d.gadgets_sold ? ` + ${d.gadgets_sold} ${t('gadgetsShort')}` : ''}{d.returned_units ? <span className="t-warn"> · {d.returned_units} {t('returnedCount')}</span> : null}</>;
+  if (money && !cost) {
+    // A branch admin: revenue, not profit, and what the owner sent to confirm.
+    return (
+      <div className="stats">
+        <Stat icon={Banknote} tone="info" label={t('revenue')} value={formatKip(d.revenue ?? 0, true)} foot={sold}>
+          {d.daily_profit.length > 2 && <Sparkline values={d.daily_profit.map((x) => x.revenue)} />}
+        </Stat>
+        <Stat icon={PackageCheck} tone="success" label={t('readyToSell')} value={d.counts.ready} onClick={() => navigate('stock')} />
+        <Stat icon={Layers} tone="accent" label={t('stockOnHand')} value={d.stock_units}
+          foot={d.gadget_stock_units ? `+ ${d.gadget_stock_units} ${t('gadgetsShort')}` : undefined} onClick={() => navigate('stock')} />
+        <Stat icon={Truck} tone={d.counts.incoming ? 'warn' : 'violet'} label={t('toConfirm')} value={d.counts.incoming}
+          foot={t('incomingStock')} onClick={() => navigate('stock', 'incoming')} />
+      </div>
+    );
+  }
   if (!money) {
     return (
       <div className="stats">
@@ -79,10 +96,10 @@ function Kpis({ d, money }: { d: Dashboard; money: boolean }) {
   return (
     <div className="stats">
       <Stat icon={Banknote} tone="info" label={t('revenue')} value={formatKip(d.revenue ?? 0, true)}
-        foot={<>{d.units_sold} {t('unitsSold')}{d.gadgets_sold ? ` + ${d.gadgets_sold} ${t('gadgetsShort')}` : ''}{d.returned_units ? <span className="t-warn"> · {d.returned_units} {t('returnedCount')}</span> : null}</>} />
+        foot={sold} />
       <Stat icon={TrendingUp} tone="accent" label={t('grossProfit')} value={formatKip(d.gross_profit ?? 0, true)}
         foot={<Delta now={d.gross_profit ?? 0} before={d.prev_gross_profit} label={t('vsPrevious')} />}>
-        {d.daily_profit.length > 2 && <Sparkline values={d.daily_profit.map((x) => x.profit)} />}
+        {d.daily_profit.length > 2 && <Sparkline values={d.daily_profit.map((x) => x.profit ?? 0)} />}
       </Stat>
       <Stat icon={Percent} tone="violet" label={t('margin')} value={`${d.margin_pct ?? 0}%`}
         foot={d.fx_gain ? <span title={t('fxGainHint')}>{t('fxGain')} + {formatKip(d.fx_gain, true)}</span> : t('grossProfit')} />
@@ -111,7 +128,7 @@ function stepRange(step: Step, back: number): DayRange {
  * Profit by day (by month for a year). The arrows in the heading step back and
  * forth from the dashboard's period: a day, 7 days, a month or a year at a time.
  */
-function ProfitCard({ d, period }: { d: Dashboard; period: Period }) {
+function ProfitCard({ d, period, revenue }: { d: Dashboard; period: Period; revenue: boolean }) {
   const { t, lang, branch } = useApp();
   const [view, setView] = useState<'chart' | 'table'>('chart');
   const step = STEP[period];
@@ -121,9 +138,14 @@ function ProfitCard({ d, period }: { d: Dashboard; period: Period }) {
   const own = !range || back === 0;
   const other = useLoad(() => (own ? Promise.resolve(null) : api.dashboard('custom', branch, range)), [own, range?.from, range?.to, branch]);
   const m = own ? d : other.data;
-  const points = (m?.daily_profit ?? []).map((x) => (x.day.length === 7
-    ? { key: x.day, label: monthShort(x.day, lang), tip: monthTitle(x.day, lang), value: x.profit }
-    : { key: x.day, label: String(Number(x.day.slice(8, 10))), tip: shortDate(x.day, lang), value: x.profit }));
+  // A branch admin sees revenue by day; the owner, profit.
+  const heading = revenue ? t('dailyRevenue') : t('dailyProfit');
+  const points = (m?.daily_profit ?? []).map((x) => {
+    const value = revenue ? x.revenue : x.profit ?? 0;
+    return x.day.length === 7
+      ? { key: x.day, label: monthShort(x.day, lang), tip: monthTitle(x.day, lang), value }
+      : { key: x.day, label: String(Number(x.day.slice(8, 10))), tip: shortDate(x.day, lang), value };
+  });
   const enough = points.length >= 4;
   const title = !step || !range ? null
     : step === 'day' ? (back === 0 ? t('today') : back === 1 ? t('yesterday') : weekdayDate(range.from, lang))
@@ -132,7 +154,7 @@ function ProfitCard({ d, period }: { d: Dashboard; period: Period }) {
     : range.from.slice(0, 4);
   return (
     <section className="card">
-      <CardHead icon={ChartColumn} title={t('dailyProfit')} subtitle={`${m?.units_sold ?? 0} ${t('unitsSold')}`} className="wraps"
+      <CardHead icon={ChartColumn} title={heading} subtitle={`${m?.units_sold ?? 0} ${t('unitsSold')}`} className="wraps"
         actions={(title || enough) ? (
           <div className="head-tools">
             {title && (
@@ -148,7 +170,7 @@ function ProfitCard({ d, period }: { d: Dashboard; period: Period }) {
               </div>
             )}
             {enough && (
-              <Segmented label={t('dailyProfit')} value={view} onChange={setView} className="icon-only"
+              <Segmented label={heading} value={view} onChange={setView} className="icon-only"
                 options={[{ id: 'chart', label: t('showChart'), icon: ChartColumn }, { id: 'table', label: t('showTable'), icon: Table2 }]} />
             )}
           </div>
@@ -161,15 +183,15 @@ function ProfitCard({ d, period }: { d: Dashboard; period: Period }) {
       ) : !enough ? (
         // Fewer than four days is a number, not a chart.
         <div className="col gap-s">
-          <span className="hero-number">{formatKip(m.gross_profit ?? 0)}</span>
-          <Delta now={m.gross_profit ?? 0} before={m.prev_gross_profit} label={t('vsPrevious')} />
+          <span className="hero-number">{formatKip((revenue ? m.revenue : m.gross_profit) ?? 0)}</span>
+          {!revenue && <Delta now={m.gross_profit ?? 0} before={m.prev_gross_profit} label={t('vsPrevious')} />}
         </div>
       ) : view === 'chart' ? (
-        <TrendChart data={points} height={230} fill format={(v) => formatKip(v)} ariaLabel={t('dailyProfit')} />
+        <TrendChart data={points} height={230} fill format={(v) => formatKip(v)} ariaLabel={heading} />
       ) : (
         <div className="table-wrap" style={{ maxHeight: 260, overflowY: 'auto' }}>
           <table className="table">
-            <thead><tr><th>{t('day')}</th><th className="r">{t('profit')}</th></tr></thead>
+            <thead><tr><th>{t('day')}</th><th className="r">{revenue ? t('revenue') : t('profit')}</th></tr></thead>
             <tbody>
               {[...points].reverse().map((p) => (
                 <tr key={p.key}><td>{p.tip}</td><td className="r">{formatKip(p.value)}</td></tr>
@@ -197,7 +219,7 @@ function StockCard({ d }: { d: Dashboard }) {
   return (
     <section className="card">
       <CardHead icon={ChartPie} tone="info" title={t('phonesByStatus')}
-        subtitle={`${d.stock_units} ${t('phones')}${seesMoney(me.role) && d.stock_value != null ? ` · ${formatKip(d.stock_value, true)}` : ''}`} />
+        subtitle={`${d.stock_units} ${t('phones')}${seesCost(me.role) && d.stock_value != null ? ` · ${formatKip(d.stock_value, true)}` : ''}`} />
       {total === 0 ? (
         <EmptyState icon={PackageCheck} title={t('noData')} />
       ) : (
