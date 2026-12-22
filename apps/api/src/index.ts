@@ -37,12 +37,14 @@ app.use(
 
 // The web app calls the API from its own site, so no other site is allowed in.
 // Pages on localhost are allowed only when this API is itself running on localhost.
-const SITE = 'https://shop.jongkalab.com';
+// SITE is the shop's address; SITES adds the old one, still served until it is retired.
+const SITE = 'https://touvangshop.com';
+const SITES = [SITE, 'https://shop.jongkalab.com'];
 const isLocal = (origin: string) => /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
 app.use(
   '*',
   cors({
-    origin: (o, c) => (o === SITE || (isLocal(o) && isLocal(new URL(c.req.url).origin)) ? o : null),
+    origin: (o, c) => (SITES.includes(o) || (isLocal(o) && isLocal(new URL(c.req.url).origin)) ? o : null),
     allowHeaders: ['authorization', 'content-type'],
   }),
 );

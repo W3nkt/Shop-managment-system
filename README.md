@@ -60,11 +60,11 @@ phone is tracked by its IMEI from the supplier invoice to the customer.
 3. **Web app settings**: put the same Supabase URL and key in `apps/web/.env.production`
    (the build) and `apps/web/.env.development` (`npm run dev`).
 4. **Deploy**: `npm run deploy` (builds the web app and deploys the Worker).
-5. **Domain**: the app is served at `shop.jongkalab.com` (the `routes` entry in
-   `wrangler.jsonc`). `jongkalab.com` must be a zone in the same Cloudflare account
-   (if it is still on Hostinger DNS, add it to Cloudflare and change the nameservers
-   at Hostinger to the two Cloudflare gives you). Cloudflare creates the DNS record
-   and certificate on deploy.
+5. **Domain**: the app is served at `touvangshop.com`, and for now also at the old
+   address `shop.jongkalab.com` (the `routes` entry in `wrangler.jsonc`). Each domain
+   must be a zone in the same Cloudflare account; Cloudflare creates the DNS record
+   and certificate on deploy. To retire the old address, remove it from `routes` and
+   from `SITES` in `apps/api/src/index.ts`, then deploy.
 
 ## Develop
 

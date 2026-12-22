@@ -15,7 +15,7 @@ export interface InviteEmail {
 }
 
 const SHOP = 'Touvang Shop';
-const LOGO = 'https://shop.jongkalab.com/apple-touch-icon.png';
+const LOGO = 'https://touvangshop.com/apple-touch-icon.png';
 const DEVELOPER_URL = 'https://jongkalab.com/';
 const INK = '#0D1217';
 const LIME = '#A3E635';

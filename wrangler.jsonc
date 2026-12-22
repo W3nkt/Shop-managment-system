@@ -25,14 +25,19 @@
     // Web push: the public half of the shop's VAPID key (browsers subscribe with it).
     "VAPID_PUBLIC_KEY": "BGXoVU0F8-erNDgVrBKMtJyzNryxL8jcRJ5A2gvjphxRmImxiPJO2NXdbQfUA8MZvxwsIzL9n7Xl4AB_j3CrZqw",
     // Invitation emails (Resend): the sender, on a domain verified in Resend.
-    "EMAIL_FROM": "Touvang Shop <noreply@jongkalab.com>"
+    "EMAIL_FROM": "Touvang Shop <noreply@touvangshop.com>"
   },
   // Secrets, set with `npx wrangler secret put NAME`, never in this file:
   //   SUPABASE_SERVICE_ROLE_KEY (the hourly jobs), VAPID_PRIVATE_KEY (web push;
   //   for local runs it is in .dev.vars, which git ignores), RESEND_API_KEY
   //   (invitation emails; without it invites work but are not emailed)
-  // Served on the shop's own domain. jongkalab.com must be a zone in the same
-  // Cloudflare account; Cloudflare then creates the DNS record and certificate.
-  "routes": [{ "pattern": "shop.jongkalab.com", "custom_domain": true }],
+  // Served on the shop's own domain, touvangshop.com. Each domain must be a zone
+  // in the same Cloudflare account; Cloudflare then creates the DNS record and
+  // certificate. shop.jongkalab.com is the old address, kept for now: to retire
+  // it, remove it here and from SITES in apps/api/src/index.ts.
+  "routes": [
+    { "pattern": "touvangshop.com", "custom_domain": true },
+    { "pattern": "shop.jongkalab.com", "custom_domain": true }
+  ],
   "observability": { "enabled": true }
 }
