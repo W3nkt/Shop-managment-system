@@ -576,7 +576,7 @@ export function ReceiveGadgets() {
   const put = (next: GLine[]) => { now.current = next; setLines(next); };
   const [fresh, setFresh] = useState<number | null>(null);
   useEffect(() => { if (fresh == null) return; const h = setTimeout(() => setFresh(null), 600); return () => clearTimeout(h); }, [fresh]);
-  const [scanning, setScanning] = useState(false);
+  const [scanLine, setScanLine] = useState<number | null>(null); // the card the camera is filling
   const [tried, setTried] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -615,8 +615,28 @@ export function ReceiveGadgets() {
     if (!now.current.some((l) => l.isNew && l.barcode === code)) toast(`${t('gNewLine')} · ${code}`, 'info');
     bump((l) => l.isNew && l.barcode === code, () => ({ ...blankGLine(), isNew: true, barcode: code }));
   };
+  /** One camera scan into one card: the card becomes that gadget (a barcode not on file: a new gadget to name).
+   *  A gadget already in a card counts that card up instead, so one gadget never takes two cards. */
+  const scanInto = (i: number, raw: string) => {
+    const code = raw.trim();
+    if (!code) return;
+    const ls = now.current;
+    if (!ls[i]) return;
+    const g = gadgets.find((x) => x.barcode === code);
+    const same = (l: GLine) => (g ? l.gadget_id === g.id : l.isNew && l.barcode === code);
+    const j = ls.findIndex(same);
+    if (j >= 0) {
+      bump(same, blankGLine);
+      if (j !== i) toast(`${nameOf(ls[j]) || code} · ${t('qty')} ${(Number(ls[j].qty) || 0) + 1}`, 'info');
+      return;
+    }
+    const keep = { qty: ls[i].qty, price: ls[i].price };
+    setLine(i, g ? withGadget(g, ls[i]) : { ...blankGLine(), ...keep, isNew: true, barcode: code });
+    setFresh(i);
+    if (!g) toast(`${t('gNewLine')} · ${code}`, 'info');
+  };
   // A barcode scanner (USB, Bluetooth): each beep adds one, while no field has the cursor.
-  useScanGun(onCode, !scanning && !busy);
+  useScanGun(onCode, scanLine === null && !busy);
 
   const submit = async () => {
     setErr(null);
@@ -696,10 +716,7 @@ export function ReceiveGadgets() {
               options={[{ id: 'LAK', label: '₭ LAK' }, { id: 'THB', label: '฿ THB' }]} />
           </section>
 
-          <div className="row between">
-            <h2 className="section-title">{t('gadgetsTab')}</h2>
-            <button type="button" className="btn soft sm" onClick={() => setScanning(true)}><ScanBarcode size={16} /> {t('scanGadgets')}</button>
-          </div>
+          <h2 className="section-title">{t('gadgetsTab')}</h2>
           <p className="scan-ready">{t('scannerReady')}</p>
           {lines.map((l, i) => {
             const g = l.isNew ? undefined : gadgets.find((x) => x.id === l.gadget_id);
@@ -721,6 +738,11 @@ export function ReceiveGadgets() {
                         placeholder={t('pickGadget')} searchPlaceholder={t('gSearch')} label={t('pickGadget')} aria-label={t('pickGadget')} />
                     )}
                   </div>
+                  {!gUsed(l) && (
+                    <button type="button" className="btn soft sm" onClick={() => setScanLine(i)} aria-label={t('gScanOne')} title={t('gScanOne')}>
+                      <ScanBarcode size={16} /><span className="hide-sm">{t('gScanOne')}</span>
+                    </button>
+                  )}
                   {l.isNew && <Badge tone="accent" icon={Sparkles}>{t('gNewBadge')}</Badge>}
                   {l.isNew && (
                     <span className="row gap-xs g-line-photo">
@@ -819,7 +841,8 @@ export function ReceiveGadgets() {
         </aside>
       </form>
 
-      <ScannerModal open={scanning} continuous accept="any" title={t('scanGadgets')} onClose={() => setScanning(false)} onCode={onCode} />
+      <ScannerModal open={scanLine !== null} accept="any" title={scanLine !== null ? `${t('gScanOne')} · ${scanLine + 1}` : t('gScanOne')}
+        onClose={() => setScanLine(null)} onCode={(c) => { const i = scanLine; setScanLine(null); if (i !== null) scanInto(i, c); }} />
     </>
   );
 }

@@ -237,7 +237,7 @@ export const GUIDES: Guide[] = [
     steps: [
       { tab: 'stock', param: 'gadgets', at: { key: 'addGadgetStock' }, tap: true, text: 'ໃນ {stock}, ແຕະ {gadgetsTab} ແລ້ວແຕະ {addGadgetStock}.' },
       { at: { key: 'purchase', in: '.card' }, text: '{branch} ເປັນ VTE ໄວ້ແລ້ວ. {supplier} ແລະ {invoiceNo} ບໍ່ບັງຄັບ. ຊື້ເປັນບາດ: ເລືອກ {currency} ແລ້ວໃສ່ {fxRate}.' },
-      { at: { key: 'scanGadgets' }, text: 'ແຕະ {scanGadgets} ແລ້ວສະແກນຕໍ່ກັນໄປ, ຫຼື ໃຊ້ເຄື່ອງສະແກນບາໂຄດ (USB/Bluetooth) ໄດ້ເລີຍ. ບາໂຄດທີ່ມີແລ້ວ: ຈຳນວນ +1 ທຸກເທື່ອທີ່ສະແກນ. ບາໂຄດທີ່ຍັງບໍ່ມີ: ໄດ້ແຖວ {gNewBadge} ພ້ອມບາໂຄດ, ໃສ່ພຽງຊື່.' },
+      { at: { key: 'gScanOne' }, text: 'ແຕ່ລະແຖວມີປຸ່ມ {gScanOne} ຂອງມັນ: ແຕະ ແລ້ວສະແກນ 1 ອຸປະກອນ ເຂົ້າແຖວນັ້ນ. ຫຼື ໃຊ້ເຄື່ອງສະແກນບາໂຄດ (USB/Bluetooth) ໄດ້ເລີຍ. ອຸປະກອນທີ່ມີໃນແຖວອື່ນແລ້ວ: ແຖວນັ້ນ ຈຳນວນ +1. ບາໂຄດທີ່ຍັງບໍ່ມີ: ແຖວນັ້ນກາຍເປັນ {gNewBadge} ພ້ອມບາໂຄດ, ໃສ່ພຽງຊື່.' },
       { at: { key: 'pickGadget' }, text: 'ອຸປະກອນທີ່ບໍ່ມີບາໂຄດ: ເລືອກຈາກລາຍການ. ພິມຊື່ທີ່ຍັງບໍ່ມີ ແລ້ວເພີ່ມ: ກາຍເປັນອຸປະກອນໃໝ່.' },
       { text: 'ອຸປະກອນໃໝ່: ໃສ່ {name}, {gCategory}, {gBrand}, {gFits}, {gBarcode}, {minStock} ແລະ ຮູບ ({addPhoto}) ໃນແຖວນັ້ນເລີຍ. ບໍ່ຕ້ອງໄປສ້າງຢູ່ບ່ອນອື່ນ.' },
       { at: { key: 'buyPrice', in: '.field' }, text: 'ແຕ່ລະແຖວ: ໃສ່ {qty}, {buyPrice}, {salePrice} ແລະ {floorPrice}. {gCostEach} ແລະ {floorPrice} ຄິດໄລ່ເອງ (ຕົ້ນທຶນ + ກຳໄລທີ່ຕັ້ງໄວ້).' },
