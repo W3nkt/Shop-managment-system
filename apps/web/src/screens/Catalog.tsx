@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Banknote, Bell, CalendarDays, Factory, Globe, Hash, PackageCheck, PackagePlus, Phone, Plus, Receipt, ScanBarcode,
-  LoaderCircle, Sparkles, Store, Tag, Trash, User,
+  LoaderCircle, Sparkles, Store, Tag, Trash, User, X,
 } from 'lucide-react';
 import {
-  costFloor, formatKip, isValidImei, landedCosts, normalizeImei,
+  costFloor, formatKip, isValidImei, landedCosts,
   type Condition, type Currency, type Product,
 } from '@stock/shared';
 import { api } from '../lib/supabase';
@@ -14,6 +14,8 @@ import { conditionKey, storageLabel } from '../lib/status';
 import { IPHONES, findModel, storageFor, coloursFor } from '../lib/iphones';
 import { Alert, Avatar, Badge, CardHead, EmptyState, Field, Segmented, Skeleton, SubHeader, toast } from '../components/ui';
 import { Select, type SelectOption } from '../components/Select';
+import { DatePicker } from '../components/DatePicker';
+import { ImeiTags } from '../components/ImeiTags';
 import { ColourPicker } from '../components/ColourPicker';
 import { ColourDot, PhoneArt } from '../components/PhoneArt';
 import { ScannerModal, imeiIn, useScanGun } from '../components/Scanner';
@@ -79,11 +81,13 @@ type Line = {
   auto: boolean;
   /** The lowest price follows the cost: buying price + shipping share, plus the margin from Settings. */
   floorAuto: boolean;
-  imeis: string;
+  /** One box per phone: its IMEI, then its IMEI2 when it has one. */
+  phones: string[][];
 };
-const parseImeis = (s: string) => [...new Set(s.split(/[\s,;]+/).map(normalizeImei).filter(Boolean))];
+/** Each phone's own IMEI, the first of its box: what is saved and counted. */
+const imeisOf = (l: Line) => l.phones.map((p) => p[0]).filter(Boolean);
 const emptyLine = (condition: Condition = 'new'): Line => ({
-  model: '', storage: 0, colour: '', condition, region: '', price: '', sale: '', floor: '', auto: true, floorAuto: true, imeis: '',
+  model: '', storage: 0, colour: '', condition, region: '', price: '', sale: '', floor: '', auto: true, floorAuto: true, phones: [[]],
 });
 const matchOf = (l: Line, products: Product[]) => products.find((p) =>
   same(p.model, l.model) && p.storage_gb === l.storage && same(p.colour, l.colour) && p.condition === l.condition && same(p.region_code, l.region));
@@ -112,7 +116,7 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [scanLine, setScanLine] = useState<number | null>(null);
+  const [scanAt, setScanAt] = useState<{ line: number; phone: number } | null>(null); // the phone box being scanned
 
   // iPhones by year, then other models already on file (other brands).
   const modelOptions = useMemo<SelectOption[]>(() => {
@@ -129,11 +133,11 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
   // Landed cost preview, the same as the database: the buying price in kip.
   // (No shipping here: what moving stock costs is added on Move to branch.)
   const preview = useMemo(() => {
-    const prices = lines.flatMap((l) => parseImeis(l.imeis).map(() => digits(l.price)));
+    const prices = lines.flatMap((l) => imeisOf(l).map(() => digits(l.price)));
     if (!prices.length || !rate) return [] as number[];
     const costs = landedCosts(prices, 0, rate);
     let i = 0;
-    return lines.map((l) => { const n = parseImeis(l.imeis).length; const c = n ? costs[i] : 0; i += n; return c; });
+    return lines.map((l) => { const n = imeisOf(l).length; const c = n ? costs[i] : 0; i += n; return c; });
   }, [lines, rate]);
   // Each line's cost per phone in kip, and from it the lowest price (cost + margin).
   const rules = useLoad(() => api.priceRules(), []);
@@ -143,21 +147,25 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
   // Not known yet (no margin loaded): keep the price on file rather than clear it.
   const floorOf = (l: Line, i: number) => (l.floorAuto && floors[i] ? floors[i] : l.floor ? digits(l.floor) : null);
   // A line nobody has started is left out.
-  const blank = (l: Line) => !l.model && !l.imeis.trim() && !l.price;
+  const blank = (l: Line) => !l.model && !l.phones.some((p) => p.length) && !l.price;
   const used = lines.filter((l) => !blank(l));
-  const count = lines.reduce((a, l) => a + parseImeis(l.imeis).length, 0);
-  const goods = lines.reduce((a, l) => a + parseImeis(l.imeis).length * digits(l.price), 0);
+  const count = lines.reduce((a, l) => a + imeisOf(l).length, 0);
+  const goods = lines.reduce((a, l) => a + imeisOf(l).length * digits(l.price), 0);
   const landedTotal = rate ? Math.round(goods * rate) : 0;
   const cur = currency === 'THB' ? '฿' : '₭';
-  /** A scanned IMEI joins the last phone line (a new one when there is none). */
+  /** An IMEI from a barcode scanner is a new phone on the last line (in its empty box, if it has one). */
   const addImei = (code: string) => setLines((ls) => {
+    if (ls.some((l) => l.phones.some((p) => p.includes(code)))) return ls;
     const at = ls.length - 1;
-    if (at < 0) return [{ ...emptyLine(), imeis: code }];
-    if (ls.some((l) => parseImeis(l.imeis).includes(code))) return ls;
-    return ls.map((l, j) => (j === at ? { ...l, imeis: `${l.imeis.trim()}${l.imeis.trim() ? '\n' : ''}${code}` } : l));
+    if (at < 0) return [{ ...emptyLine(), phones: [[code]] }];
+    return ls.map((l, j) => {
+      if (j !== at) return l;
+      const empty = l.phones.findIndex((p) => !p.length);
+      return { ...l, phones: empty >= 0 ? l.phones.map((p, k) => (k === empty ? [code] : p)) : [...l.phones, [code]] };
+    });
   });
   // A barcode scanner (USB, Bluetooth) types IMEIs straight onto the last line, while no field has the cursor.
-  useScanGun((c) => { const imei = imeiIn(c); if (imei) addImei(imei); else toast(`${t('invalidImei')}: ${c}`, 'danger'); }, scanLine === null);
+  useScanGun((c) => { const imei = imeiIn(c); if (imei) addImei(imei); else toast(`${t('invalidImei')}: ${c}`, 'danger'); }, scanAt === null);
 
   /** Change what a line is; prices that came from the product on file follow the new match. */
   const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => {
@@ -187,14 +195,14 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
     if (!toBranch && me.role === 'super_admin') return setErr(t('pickBranch'));
     if (used.some((l) => !l.model.trim())) return setErr(t('pickModel'));
     if (used.some((l) => !l.colour.trim())) return setErr(t('pickColour'));
-    const all = used.flatMap((l) => parseImeis(l.imeis));
+    const all = used.flatMap((l) => l.phones.flat());
     const bad = all.find((x) => !isValidImei(x));
     if (bad) return setErr(`${t('invalidImei')}: ${bad}`);
     const twice = all.find((x, i) => all.indexOf(x) !== i);
     if (twice) return setErr(`${t('duplicateImei')}: ${twice}`);
-    if (used.some((l) => !parseImeis(l.imeis).length)) return setErr(t('needImeis'));
+    if (used.some((l) => !imeisOf(l).length)) return setErr(t('needImeis'));
     if (used.some((l) => !l.price || !l.sale)) return setErr(t('needPrice'));
-    if (!supplier || !invoice.trim()) return setErr(t('needSupplierInvoice'));
+    if (!supplier) return setErr(t('needSupplierInvoice'));
     if (!rate) return setErr(t('fxRate'));
     const at = (l: Line) => lines.indexOf(l);
     if (used.some((l) => !l.floorAuto && floors[at(l)] && digits(l.floor) < floors[at(l)])) return setErr(`${t('floorBelowCost')} ${t('landedCost').toLowerCase()} + ${margin}%`);
@@ -230,7 +238,7 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
       const r = await api.receiveStock({
         branch_id: toBranch || undefined, supplier_id: supplier || null, invoice_no: invoice.trim() || undefined, purchased_on: date,
         currency, fx_to_kip: rate, sealed,
-        lines: used.map((l, i) => ({ product_id: ids[i], unit_price: digits(l.price), imeis: parseImeis(l.imeis) })),
+        lines: used.map((l, i) => ({ product_id: ids[i], unit_price: digits(l.price), imeis: imeisOf(l), imei2s: l.phones.filter((p) => p[0]).map((p) => p[1] ?? null) })),
         gadgets: [],
       });
       // The phones are on their way: the branch confirms them (sealed ones then go straight on sale).
@@ -261,11 +269,11 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
                 <Select value={supplier} onChange={setSupplier} placeholder={t('pickSupplier')} label={t('supplier')}
                   options={(suppliers.data?.suppliers ?? []).map((s) => ({ value: s.id, label: s.name, hint: s.country }))} />
               </Field>
-              <Field label={t('invoiceNo')} icon={Hash} error={tried && !invoice.trim() ? t('needSupplierInvoice') : null}>
+              <Field label={t('invoiceNo')} icon={Hash} optional={t('optional')}>
                 <input value={invoice} onChange={(e) => setInvoice(e.target.value)} autoComplete="off" />
               </Field>
               <Field label={t('purchasedOn')} icon={CalendarDays}>
-                <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
+                <DatePicker required value={date} onChange={setDate} label={t('purchasedOn')} />
               </Field>
             </div>
           </section>
@@ -292,7 +300,7 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
               match={l.model && l.colour ? matchOf(l, productList) : undefined} modelOptions={modelOptions}
               onIdentity={(p) => setLine(i, p)} onPrice={(p) => setPrice(i, p)}
               onChange={(p) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, ...p } : x)))}
-              onRemove={() => setLines((ls) => ls.filter((_, j) => j !== i))} onScan={() => setScanLine(i)} />
+              onRemove={() => setLines((ls) => ls.filter((_, j) => j !== i))} onScan={(phone) => setScanAt({ line: i, phone })} />
           ))}
           <button type="button" className="btn block dashed" onClick={() => setLines((ls) => [...ls, emptyLine(ls[ls.length - 1]?.condition)])}>
             <Plus size={18} /> {t('addLine')}
@@ -307,7 +315,7 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
                 <li key={i}>
                   <ColourDot colour={l.colour} model={l.model} />
                   <span className="grow ellipsis">{l.model}{l.storage ? ` · ${storageLabel(l.storage)}` : ''}</span>
-                  <b className="tnum">× {parseImeis(l.imeis).length}</b>
+                  <b className="tnum">× {imeisOf(l).length}</b>
                 </li>
               ))}
             </ul>
@@ -336,10 +344,16 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
         </aside>
       </form>
 
-      <ScannerModal open={scanLine !== null} continuous title={t('scanImeis')} onClose={() => setScanLine(null)}
-        onCode={(code) => {
-          if (scanLine === null) return;
-          setLines((ls) => ls.map((l, j) => (j === scanLine && !parseImeis(l.imeis).includes(code) ? { ...l, imeis: `${l.imeis.trim()}${l.imeis.trim() ? '\n' : ''}${code}` } : l)));
+      <ScannerModal open={scanAt !== null} onClose={() => setScanAt(null)}
+        title={scanAt ? `${t('scanImeis')} · ${t('phoneNo')} ${scanAt.phone + 1}` : t('scanImeis')}
+        onPhone={(found) => {
+          if (!scanAt) return;
+          // An IMEI already in another box is left out.
+          const taken = new Set(lines.flatMap((l, j) => l.phones.flatMap((p, k) => (j === scanAt.line && k === scanAt.phone ? [] : p))));
+          const twice = found.filter((x) => taken.has(x));
+          if (twice.length) toast(`${t('duplicateImei')}: ${twice.join(', ')}`, 'danger');
+          const keep = found.filter((x) => !taken.has(x));
+          setLines((ls) => ls.map((l, j) => (j === scanAt.line ? { ...l, phones: l.phones.map((p, k) => (k === scanAt.phone ? keep : p)) } : l)));
         }} />
     </>
   );
@@ -356,10 +370,13 @@ function LineCard({ i, l, total, currency, landed, tried, unitCost, floorCalc, m
   onPrice: (p: Partial<Pick<Line, 'sale' | 'floor'>>) => void;
   onChange: (p: Partial<Line>) => void;
   onRemove: () => void;
-  onScan: () => void;
+  /** Scan the IMEIs of the phone in box `phone`. */
+  onScan: (phone: number) => void;
 }) {
   const { t } = useApp();
-  const list = parseImeis(l.imeis);
+  const list = imeisOf(l);
+  const setPhone = (k: number, imeis: string[]) => onChange({ phones: l.phones.map((p, j) => (j === k ? imeis : p)) });
+  const lastEmpty = !l.phones[l.phones.length - 1]?.length;
   const sizes = storageFor(l.model);
   const floor = l.floorAuto ? floorCalc : digits(l.floor);
   const floorErr = !l.floorAuto && floorCalc && l.floor && digits(l.floor) < floorCalc
@@ -384,7 +401,7 @@ function LineCard({ i, l, total, currency, landed, tried, unitCost, floorCalc, m
         {l.model && l.colour && (match
           ? <Badge tone="info">{t('knownModel')}</Badge>
           : <Badge tone="accent" icon={Sparkles}>{t('newModel')}</Badge>)}
-        {(total > 1 || l.model || l.imeis) && <button type="button" className="icon-btn" onClick={onRemove} aria-label={t('remove')}><Trash size={18} /></button>}
+        {(total > 1 || l.model || l.phones.some((p) => p.length)) && <button type="button" className="icon-btn" onClick={onRemove} aria-label={t('remove')}><Trash size={18} /></button>}
       </div>
 
       <div className="line-grid">
@@ -441,19 +458,34 @@ function LineCard({ i, l, total, currency, landed, tried, unitCost, floorCalc, m
         </div>
       </div>
 
-      <Field label={<>{t('imeis')} <Badge tone={list.length ? 'accent' : 'neutral'}>{list.length}</Badge></>}
-        trailing={<button type="button" className="btn soft sm" onClick={onScan}><ScanBarcode size={16} /> {t('scanImeis')}</button>}>
-        <textarea className="mono" rows={3} value={l.imeis} onChange={(e) => onChange({ imeis: e.target.value })} />
-      </Field>
-      {list.length > 0 && (
-        <div className="imei-chips">
-          {list.map((x) => (
-            <span key={x} className={`chip static mono${isValidImei(x) ? '' : ' tone-danger'}`} title={isValidImei(x) ? undefined : t('invalidImei')}>
-              {x}{!isValidImei(x) && <> · {t('notValid')}</>}
-            </span>
+      <div className="field">
+        <span className="field-label">{t('imeis')} <Badge tone={list.length ? 'accent' : 'neutral'}>{list.length}</Badge></span>
+        <div className="phone-boxes">
+          {l.phones.map((p, k) => (
+            <div key={k} className="phone-box">
+              <span className="phone-num" aria-hidden>{k + 1}</span>
+              <div className="control with-trailing">
+                <ImeiTags value={p} max={2} labels={['IMEI', 'IMEI2']} onChange={(xs) => setPhone(k, xs)}
+                  placeholder={t('imeiTypeHint')} aria-label={`${t('phoneNo')} ${k + 1}`} />
+                <div className="control-trailing">
+                  <button type="button" className="btn soft sm" onClick={() => onScan(k)} aria-label={`${t('scanImeis')} · ${t('phoneNo')} ${k + 1}`}>
+                    <ScanBarcode size={16} aria-hidden /> <span className="phone-scan-text">{t('scanImeis')}</span>
+                  </button>
+                  {l.phones.length > 1 && (
+                    <button type="button" className="icon-btn sm" aria-label={`${t('remove')} ${t('phoneNo')} ${k + 1}`}
+                      onClick={() => onChange({ phones: l.phones.filter((_, j) => j !== k) })}>
+                      <X size={16} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
           ))}
         </div>
-      )}
+        <button type="button" className="btn ghost sm add-phone" disabled={lastEmpty} onClick={() => onChange({ phones: [...l.phones, []] })}>
+          <Plus size={16} /> {t('addOtherPhone')}
+        </button>
+      </div>
       {landed > 0 && (
         <div className="row between small" style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--primary-soft)' }}>
           <span>{t('landedCost')}</span><b className="accent tnum">{formatKip(landed)}</b>

@@ -65,10 +65,12 @@ export function IncomingScreen() {
 
   const tickImei = (raw: string) => {
     const imei = imeiIn(raw);
-    if (!imei || !phones.some((p) => p.imei === imei)) { toast(`${t('notInDelivery')}: ${raw.trim()}`, 'danger'); return; }
-    if (ticked.has(phoneKey(imei))) { toast(`${t('alreadyTicked')}: ${imei}`, 'info'); return; }
-    toggle(phoneKey(imei), true);
-    toast(`✓ ${phones.find((p) => p.imei === imei)?.product_name ?? imei}`);
+    // Either of a phone's IMEIs ticks it.
+    const phone = imei ? phones.find((p) => p.imei === imei || p.imei2 === imei) : undefined;
+    if (!phone) { toast(`${t('notInDelivery')}: ${raw.trim()}`, 'danger'); return; }
+    if (ticked.has(phoneKey(phone.imei))) { toast(`${t('alreadyTicked')}: ${phone.imei}`, 'info'); return; }
+    toggle(phoneKey(phone.imei), true);
+    toast(`✓ ${phone.product_name}`);
   };
 
   const confirm = async () => {

@@ -12,6 +12,7 @@ import {
   addressAt, currentPosition, directionsUrl, embedUrl, formatLatLng, isShortMapsLink, mapsUrl, parseLatLng, type LatLng,
 } from '../lib/geo';
 import { DAY_KEYS, DEFAULT_HOURS, formatHours, parseHours, type Hours } from '../lib/hours';
+import { DatePicker } from '../components/DatePicker';
 import { dayCount } from '../lib/status';
 import { Alert, Avatar, Badge, CardHead, ConfirmDialog, EmptyState, Field, Modal, Segmented, Skeleton, Stat, SubHeader, Switch, toast } from '../components/ui';
 
@@ -374,8 +375,8 @@ function BranchForm({ b, onSaved, aside }: { b: BranchDetail; onSaved: () => voi
             ) : <p className="small muted">{t('noContract')}</p>}
             <Field label={t('landlord')} icon={User}><input value={f.landlord} onChange={set('landlord')} autoComplete="off" /></Field>
             <div className="fields two">
-              <Field label={t('contractStart')} icon={CalendarDays}><input type="date" value={f.contract_start} onChange={set('contract_start')} /></Field>
-              <Field label={t('contractEnd')} icon={CalendarCheck}><input type="date" value={f.contract_end} onChange={set('contract_end')} min={f.contract_start || undefined} /></Field>
+              <Field label={t('contractStart')} icon={CalendarDays}><DatePicker value={f.contract_start} onChange={(v) => setF((x) => ({ ...x, contract_start: v }))} label={t('contractStart')} /></Field>
+              <Field label={t('contractEnd')} icon={CalendarCheck}><DatePicker value={f.contract_end} onChange={(v) => setF((x) => ({ ...x, contract_end: v }))} min={f.contract_start || undefined} label={t('contractEnd')} /></Field>
             </div>
             <div className="fields two">
               <Field label={t('rentMonthly')} icon={Banknote} hint={rent ? `${formatKip(rent * 12)} ${t('perYear')}` : undefined}>

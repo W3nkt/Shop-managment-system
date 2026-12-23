@@ -1,6 +1,6 @@
 import {
   Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
-  type CSSProperties, type KeyboardEvent, type ReactNode,
+  type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject,
 } from 'react';
 import { Check, ChevronDown, Plus, Search, X, type LucideIcon } from 'lucide-react';
 import { useApp } from '../lib/app';
@@ -32,6 +32,70 @@ type Item<T extends string> = SelectOption<T> & { create?: string };
 const canPopover = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function';
 const isSheet = () => window.innerWidth <= 640;
 const coarse = () => window.matchMedia('(pointer: coarse)').matches;
+
+/**
+ * Shows `pop` in the browser's top layer, under (or above) the trigger's field,
+ * or as a bottom sheet on a phone. A tap or click anywhere else (the sheet's
+ * dimmed backdrop too) calls onAway. `need` is the height it wants below the
+ * field before it flips above; `width` fixes its width instead of matching the field.
+ */
+export function useAnchored(
+  open: boolean, trigger: RefObject<HTMLElement>, pop: RefObject<HTMLElement>, onAway: () => void,
+  { need = 260, cap = 400, width: fixed }: { need?: number; cap?: number; width?: number } = {},
+) {
+  const [pos, setPos] = useState<CSSProperties>({});
+  const [sheet, setSheet] = useState(isSheet);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const el = pop.current;
+    if (!el) return;
+    if (canPopover) {
+      el.setAttribute('popover', 'manual');
+      try { el.showPopover(); } catch { /* already open */ }
+    }
+    const place = () => {
+      if (isSheet()) { setSheet(true); return; }
+      setSheet(false);
+      const anchor = (trigger.current?.closest('.control') as HTMLElement | null) ?? trigger.current;
+      if (!anchor) return;
+      const r = anchor.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const below = vh - r.bottom - 12;
+      const above = r.top - 12;
+      const up = below < need && above > below;
+      const width = Math.min(fixed ?? Math.max(r.width, 240), vw - 16);
+      setPos({
+        left: Math.min(Math.max(8, r.left), vw - width - 8), width, maxHeight: Math.min(cap, up ? above : below),
+        ...(up ? { bottom: vh - r.top + 6 } : { top: r.bottom + 6 }),
+      });
+    };
+    place();
+    const onScroll = (e: Event) => { if (!pop.current?.contains(e.target as Node)) place(); };
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', onScroll, true);
+      try { if (canPopover) el.hidePopover(); } catch { /* removed with the list */ }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => {
+      const target = e.target as Node;
+      if (target === pop.current || (!pop.current?.contains(target) && !trigger.current?.contains(target))) onAway();
+    };
+    document.addEventListener('pointerdown', down, true);
+    return () => document.removeEventListener('pointerdown', down, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  return { pos, sheet };
+}
 
 export function Select<T extends string>({
   value, onChange, options, placeholder = '–', id, required, disabled, searchable, searchPlaceholder, onCreate, box,
@@ -69,8 +133,6 @@ export function Select<T extends string>({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(-1);
-  const [pos, setPos] = useState<CSSProperties>({});
-  const [sheet, setSheet] = useState(false);
 
   const selected = options.find((o) => o.value === value);
   const shown: Item<T>[] = useMemo(() => {
@@ -90,7 +152,6 @@ export function Select<T extends string>({
     setQuery('');
     const i = options.findIndex((o) => o.value === value);
     setActive(i >= 0 ? i : fromEnd ? options.length - 1 : 0);
-    setSheet(isSheet());
     setOpen(true);
   };
   const close = (refocus = true) => {
@@ -103,53 +164,7 @@ export function Select<T extends string>({
     close();
   };
 
-  // Show in the top layer and sit under (or above) the field.
-  useLayoutEffect(() => {
-    if (!open) return;
-    const el = pop.current;
-    if (!el) return;
-    if (canPopover) {
-      el.setAttribute('popover', 'manual');
-      try { el.showPopover(); } catch { /* already open */ }
-    }
-    const place = () => {
-      if (isSheet()) { setSheet(true); return; }
-      setSheet(false);
-      const anchor = (trigger.current?.closest('.control') as HTMLElement | null) ?? trigger.current;
-      if (!anchor) return;
-      const r = anchor.getBoundingClientRect();
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const below = vh - r.bottom - 12;
-      const above = r.top - 12;
-      const up = below < 260 && above > below;
-      const width = Math.min(Math.max(r.width, 240), vw - 16);
-      setPos({
-        left: Math.min(Math.max(8, r.left), vw - width - 8), width, maxHeight: Math.min(400, up ? above : below),
-        ...(up ? { bottom: vh - r.top + 6 } : { top: r.bottom + 6 }),
-      });
-    };
-    place();
-    const onScroll = (e: Event) => { if (!pop.current?.contains(e.target as Node)) place(); };
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', onScroll, true);
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', onScroll, true);
-      try { if (canPopover) el.hidePopover(); } catch { /* removed with the list */ }
-    };
-  }, [open]);
-
-  // A tap or click anywhere else closes it (the sheet's dimmed backdrop too).
-  useEffect(() => {
-    if (!open) return;
-    const down = (e: PointerEvent) => {
-      const target = e.target as Node;
-      if (target === pop.current || (!pop.current?.contains(target) && !trigger.current?.contains(target))) close(false);
-    };
-    document.addEventListener('pointerdown', down, true);
-    return () => document.removeEventListener('pointerdown', down, true);
-  }, [open]);
+  const { pos, sheet } = useAnchored(open, trigger, pop, () => close(false));
 
   // Searchable: type straight away with a keyboard; on touch, wait for a tap so
   // the on-screen keyboard does not cover the list.

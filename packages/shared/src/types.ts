@@ -33,6 +33,8 @@ export type PaymentType = 'cash' | 'transfer' | 'cod';
 export interface Device {
   id: string;
   imei: string;
+  /** A dual-SIM phone's second IMEI. */
+  imei2?: string | null;
   product_id: string;
   product_name: string;
   branch_id: string;
@@ -413,7 +415,7 @@ export interface Supplier {
 export interface NewPurchase {
   branch_id?: string; // required for the super admin
   supplier_id: string;
-  invoice_no: string;
+  invoice_no?: string; // optional
   purchased_on: string; // YYYY-MM-DD
   currency: Currency;
   fx_to_kip: number; // 1 for LAK
@@ -591,7 +593,8 @@ export interface StockReceipt {
   currency: Currency;
   fx_to_kip: number;
   sealed?: boolean;
-  lines: { product_id: string; unit_price: number; imeis: string[] }[];
+  /** imeis: each phone's IMEI; imei2s: its IMEI2 or null, in the same order. */
+  lines: { product_id: string; unit_price: number; imeis: string[]; imei2s?: (string | null)[] }[];
   gadgets: { gadget_id: string; qty: number; unit_price: number; sale_price?: number | null; floor_price?: number | null }[];
 }
 
@@ -675,6 +678,7 @@ export interface PriceRules {
 /** Sent by the owner, waiting for the branch to confirm it arrived. */
 export interface IncomingPhone {
   imei: string;
+  imei2?: string | null;
   product_id: string;
   product_name: string;
   condition: string;

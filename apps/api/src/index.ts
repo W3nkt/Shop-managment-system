@@ -183,7 +183,7 @@ app.get('/devices/:imei', async (c) => {
   if (!isValidImei(imei)) return c.json(bad('IMEI is not valid').body, 400);
   const list = await rpc<unknown[]>(c.var.db, 'list_devices', { p_status: null, p_search: imei, p_branch: null });
   if (list.error) { const f = fail(list.error); return c.json(f.body, f.status); }
-  const device = (list.data as { imei: string; id: string }[]).find((d) => d.imei === imei);
+  const device = (list.data as { imei: string; imei2?: string | null; id: string }[]).find((d) => d.imei === imei || d.imei2 === imei);
   if (!device) return c.json({ error: 'no phone with this IMEI' }, 404);
   const pr = await c.var.db.from('products').select('sale_price,floor_price').eq('id', (device as { product_id?: string }).product_id ?? '').maybeSingle();
   // The lowest price of this phone: its model's, or its cost plus the margin when that is higher.
@@ -253,18 +253,19 @@ app.post('/stock/receive', async (c) => {
   if (b.currency !== 'LAK' && b.currency !== 'THB') return c.json(bad('the currency is LAK or THB').body, 400);
   const fx = b.currency === 'LAK' ? 1 : Number(b.fx_to_kip);
   if (!(fx > 0)) return c.json(bad('write the exchange rate').body, 400);
-  const phones = Array.isArray(b.lines) ? (b.lines as { product_id?: unknown; unit_price?: unknown; imeis?: unknown }[]) : [];
+  const phones = Array.isArray(b.lines) ? (b.lines as { product_id?: unknown; unit_price?: unknown; imeis?: unknown; imei2s?: unknown }[]) : [];
   const gadgets = Array.isArray(b.gadgets) ? (b.gadgets as Record<string, unknown>[]) : [];
   if (!phones.length && !gadgets.length) return c.json(bad('add phones or gadgets').body, 400);
   if (phones.length > 100 || gadgets.length > 200) return c.json(bad('receive fewer at a time').body, 400);
   for (const l of phones) {
     if (!UUID.test(String(l?.product_id)) || !Array.isArray(l.imeis) || !l.imeis.length) return c.json(bad('each phone line needs its IMEIs').body, 400);
-    const badImei = (l.imeis as unknown[]).map(String).find((i) => !isValidImei(i));
+    const second = Array.isArray(l.imei2s) ? (l.imei2s as unknown[]).filter((i) => i != null && i !== '') : [];
+    const badImei = [...(l.imeis as unknown[]), ...second].map(String).find((i) => !isValidImei(i));
     if (badImei) return c.json(bad(`IMEI ${badImei} is not valid`).body, 400);
     if (!(Number(l.unit_price) >= 0)) return c.json(bad('write the buying price').body, 400);
   }
-  if (phones.length && (!UUID.test(String(b.supplier_id)) || !text(b.invoice_no))) {
-    return c.json(bad('phones need the supplier and the invoice number').body, 400);
+  if (phones.length && !UUID.test(String(b.supplier_id))) {
+    return c.json(bad('phones need the supplier').body, 400);
   }
   for (const l of gadgets) {
     if (!UUID.test(String(l?.gadget_id))) return c.json(bad('pick the gadget on each line').body, 400);
@@ -277,7 +278,14 @@ app.post('/stock/receive', async (c) => {
     p: {
       branch_id: text(b.branch_id) || null, supplier_id: supplier || null, invoice_no: text(b.invoice_no) || null,
       purchased_on: day(text(b.purchased_on)) ?? undefined, currency: b.currency, fx_to_kip: fx, shipping_cost: 0, sealed: b.sealed === true,
-      lines: phones.map((l) => ({ product_id: l.product_id, unit_price: Number(l.unit_price), imeis: (l.imeis as unknown[]).map((i) => normalizeImei(String(i))) })),
+      lines: phones.map((l) => ({
+        product_id: l.product_id, unit_price: Number(l.unit_price), imeis: (l.imeis as unknown[]).map((i) => normalizeImei(String(i))),
+        // Each phone's IMEI2 (or null), in the same order as imeis.
+        imei2s: (l.imeis as unknown[]).map((_, k) => {
+          const x = Array.isArray(l.imei2s) ? l.imei2s[k] : null;
+          return x == null || x === '' ? null : normalizeImei(String(x));
+        }),
+      })),
       gadgets: gadgets.map((l) => ({
         gadget_id: l.gadget_id, qty: Number(l.qty), unit_price: Number(l.unit_price),
         ...('sale_price' in l ? { sale_price: money(l.sale_price) } : {}),

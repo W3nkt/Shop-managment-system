@@ -9,8 +9,14 @@ import { billCodeIn } from '../lib/bill';
 // iPhone and desktop browsers get ZXing (WebAssembly), loaded only when the
 // scanner opens and served from this site, not a CDN.
 
+interface Found {
+  rawValue: string;
+  boundingBox?: DOMRectReadOnly;
+  /** Clockwise from the code's own top-left, so they also give its reading direction. */
+  cornerPoints?: readonly { x: number; y: number }[];
+}
 interface Detector {
-  detect(src: ImageBitmapSource): Promise<{ rawValue: string }[]>;
+  detect(src: ImageBitmapSource): Promise<Found[]>;
 }
 interface NativeDetectorClass {
   new (o: { formats: string[] }): Detector;
@@ -108,13 +114,34 @@ function pick(raws: string[], accept: Accept): string | null {
   return accept === 'any' ? raws.map((r) => r.trim()).find(Boolean) ?? null : null;
 }
 
+/**
+ * How far down a code sits, measured across its own bars, so a phone held
+ * sideways or upside down still reads top to bottom. Null: no position given.
+ */
+function depthOf(c: Found): number | null {
+  const p = c.cornerPoints;
+  if (p?.length === 4) {
+    const dx = p[1].x - p[0].x;
+    const dy = p[1].y - p[0].y;
+    const len = Math.hypot(dx, dy);
+    if (len > 0) return (((p[0].y + p[1].y + p[2].y + p[3].y) / 4) * dx - ((p[0].x + p[1].x + p[2].x + p[3].x) / 4) * dy) / len;
+  }
+  return c.boundingBox ? c.boundingBox.y + c.boundingBox.height / 2 : null;
+}
+
 type State = 'starting' | 'live' | 'blocked' | 'nocamera';
 
-export function ScannerModal({ open, onClose, onCode, accept = 'imei', continuous = false, title }: {
+export function ScannerModal({ open, onClose, onCode, onPhone, accept = 'imei', continuous = false, title }: {
   open: boolean;
   onClose: () => void;
   /** Called with an IMEI, a bill code when accept is "bill", or any scanned text when accept is "any". */
-  onCode: (code: string) => void;
+  onCode?: (code: string) => void;
+  /**
+   * One phone: its IMEI and IMEI2 (same model code, the first 8 digits), the
+   * top barcode first, as on the phone's screen and box label. Called as they
+   * are found; the scanner closes itself once it has both.
+   */
+  onPhone?: (imeis: string[]) => void;
   accept?: Accept;
   /** Keep scanning and report every new code until Done. */
   continuous?: boolean;
@@ -123,12 +150,14 @@ export function ScannerModal({ open, onClose, onCode, accept = 'imei', continuou
   const { t } = useApp();
   return (
     <Modal open={open} onClose={onClose} title={title ?? t('scanCode')} icon={ScanBarcode} size="md" className="scanner-modal">
-      <ScannerBody onCode={onCode} accept={accept} continuous={continuous} onClose={onClose} />
+      <ScannerBody onCode={onCode} onPhone={onPhone} accept={accept} continuous={continuous} onClose={onClose} />
     </Modal>
   );
 }
 
-function ScannerBody({ onCode, accept, continuous, onClose }: { onCode: (c: string) => void; accept: Accept; continuous: boolean; onClose: () => void }) {
+function ScannerBody({ onCode, onPhone, accept, continuous, onClose }: {
+  onCode?: (c: string) => void; onPhone?: (imeis: string[]) => void; accept: Accept; continuous: boolean; onClose: () => void;
+}) {
   const { t } = useApp();
   const video = useRef<HTMLVideoElement>(null);
   const track = useRef<MediaStreamTrack | null>(null);
@@ -136,14 +165,49 @@ function ScannerBody({ onCode, accept, continuous, onClose }: { onCode: (c: stri
   const [torch, setTorch] = useState<boolean | null>(null); // null: this camera has no light
   const [hit, setHit] = useState<string | null>(null);
   const [seen, setSeen] = useState<string[]>([]);
+  const [pair, setPair] = useState<string[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
   const done = useRef(new Set<string>());
-  const latest = useRef({ onCode, accept, continuous });
-  latest.current = { onCode, accept, continuous };
+  const latest = useRef({ onCode, onPhone, accept, continuous, onClose });
+  latest.current = { onCode, onPhone, accept, continuous, onClose };
 
-  const handle = (raws: string[]) => {
+  // One phone: its IMEIs, where each was last seen, and whether both were seen in one picture (then the order is sure).
+  const phone = useRef({ list: [] as { code: string; depth: number | null }[], sure: false, closing: 0 });
+  useEffect(() => () => clearTimeout(phone.current.closing), []);
+
+  const takePhone = (codes: Found[]) => {
+    const ph = phone.current;
+    const before = ph.list.map((x) => x.code).join();
+    const inView = new Map<string, number | null>();
+    for (const c of codes) {
+      const code = imeiIn(c.rawValue);
+      if (!code || inView.has(code)) continue;
+      inView.set(code, depthOf(c));
+      const known = ph.list.find((x) => x.code === code);
+      if (known) { known.depth = inView.get(code) ?? known.depth; continue; }
+      // A second IMEI must share the first one's model code: anything else is another phone in view.
+      if (ph.list.length >= 2 || (ph.list.length === 1 && ph.list[0].code.slice(0, 8) !== code.slice(0, 8))) continue;
+      ph.list.push({ code, depth: inView.get(code) ?? null });
+    }
+    if (ph.list.length === 2) {
+      const [a, b] = ph.list;
+      const together = inView.has(a.code) && inView.has(b.code) && a.depth != null && b.depth != null;
+      if ((together || !ph.sure) && a.depth != null && b.depth != null && b.depth < a.depth) ph.list.reverse();
+      if (together) ph.sure = true;
+    }
+    const now = ph.list.map((x) => x.code);
+    if (now.join() === before) return false;
+    navigator.vibrate?.(35);
+    setPair(now);
+    latest.current.onPhone?.(now);
+    if (now.length === 2 && !ph.closing) ph.closing = window.setTimeout(() => latest.current.onClose(), 1200);
+    return true;
+  };
+
+  const handle = (codes: Found[]) => {
+    if (latest.current.onPhone) return takePhone(codes);
     const { onCode: report, accept: kind, continuous: keep } = latest.current;
-    const code = pick(raws, kind);
+    const code = pick(codes.map((c) => c.rawValue), kind);
     if (!code || done.current.has(code)) return false;
     if (!keep && done.current.size) return false;
     done.current.add(code);
@@ -151,7 +215,7 @@ function ScannerBody({ onCode, accept, continuous, onClose }: { onCode: (c: stri
     setHit(code);
     setTimeout(() => setHit((h) => (h === code ? null : h)), 900);
     if (keep) setSeen((s) => [code, ...s]);
-    report(code);
+    report?.(code);
     return true;
   };
 
@@ -179,7 +243,7 @@ function ScannerBody({ onCode, accept, continuous, onClose }: { onCode: (c: stri
           if (stop) return;
           if (v.readyState >= 2) {
             const codes = await det.detect(v).catch(() => []);
-            if (codes.length) handle(codes.map((c) => c.rawValue));
+            if (codes.length) handle(codes);
           }
           timer = window.setTimeout(tick, 160);
         };
@@ -201,7 +265,7 @@ function ScannerBody({ onCode, accept, continuous, onClose }: { onCode: (c: stri
     try {
       const det = await getDetector();
       const codes = await det.detect(await createImageBitmap(file));
-      if (!handle(codes.map((c) => c.rawValue))) setMsg(t('noCodeInPhoto'));
+      if (!handle(codes)) setMsg(t('noCodeInPhoto'));
     } catch {
       setMsg(t('noCodeInPhoto'));
     }
@@ -233,8 +297,16 @@ function ScannerBody({ onCode, accept, continuous, onClose }: { onCode: (c: stri
         {hit && <div className="hit-chip"><Check size={16} strokeWidth={3} /> <span className="mono">{hit}</span></div>}
       </div>
 
-      <p className="scanner-hint">{continuous ? t('keepScanning') : t('scannerHint')}</p>
+      <p className="scanner-hint">{onPhone ? t('scanPhoneHint') : continuous ? t('keepScanning') : t('scannerHint')}</p>
       {msg && <p className="field-hint is-error">{msg}</p>}
+
+      {onPhone && pair.length > 0 && (
+        <div className="scanned-list">
+          <div className="chips wrap">
+            {pair.map((c, i) => <span key={c} className="chip static mono"><Check size={13} /> {i ? 'IMEI2' : 'IMEI'} {c}</span>)}
+          </div>
+        </div>
+      )}
 
       {continuous && seen.length > 0 && (
         <div className="scanned-list">
@@ -250,7 +322,7 @@ function ScannerBody({ onCode, accept, continuous, onClose }: { onCode: (c: stri
           <ImageUp size={18} aria-hidden /> {t('uploadPhoto')}
           <input type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) fromPhoto(f); e.target.value = ''; }} />
         </label>
-        <button type="button" className={continuous ? 'btn primary' : 'btn'} onClick={onClose}>{continuous ? t('done') : t('cancel')}</button>
+        <button type="button" className={continuous || onPhone ? 'btn primary' : 'btn'} onClick={onClose}>{continuous || onPhone ? t('done') : t('cancel')}</button>
       </div>
     </div>
   );

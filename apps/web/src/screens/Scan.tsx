@@ -105,6 +105,7 @@ export function ScanScreen({ imei: fromRoute, bill: billRoute }: { imei: string 
                 <div className="grow" style={{ minWidth: 0 }}>
                   <h2 style={{ fontSize: 18 }}>{d.product_name}</h2>
                   <div className="row gap-xs muted small"><span className="mono">{d.imei}</span><CopyButton text={d.imei} /></div>
+                  {d.imei2 && <div className="row gap-xs muted small"><span className="mono">IMEI2 {d.imei2}</span><CopyButton text={d.imei2} /></div>}
                   <div className="row gap-s wrap" style={{ marginTop: 6 }}>
                     <StatusPill status={d.status} />
                     <Badge>{t(conditionKey(d.condition))}</Badge>

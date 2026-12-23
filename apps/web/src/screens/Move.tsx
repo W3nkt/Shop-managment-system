@@ -73,9 +73,10 @@ export function MoveScreen() {
       const { device } = await api.device(imei);
       if (device.branch_id !== from) return toast(`${t('moveNotHere')} (${branchName(from)}): ${device.product_name} · ${device.branch_name}`, 'danger');
       if (!MOVABLE.has(device.status)) return toast(`${t('moveCannot')}: ${device.product_name} · ${t(STATUS_META[device.status].label)}`, 'danger');
-      if (now.current.some((i) => i.key === imei)) return; // scanned twice while looking it up
-      put([...now.current, { kind: 'phone', key: imei, device }]);
-      setFresh(imei);
+      // Keyed by the phone's own IMEI, so scanning its IMEI2 too cannot add it twice.
+      if (now.current.some((i) => i.key === device.imei)) return toast(`${t('moveAlready')}: ${device.imei}`, 'info');
+      put([...now.current, { kind: 'phone', key: device.imei, device }]);
+      setFresh(device.imei);
     } catch {
       toast(`${t('moveUnknown')}: ${imei}`, 'danger');
     } finally { setLooking((n) => n - 1); }

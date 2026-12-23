@@ -145,7 +145,7 @@ export function RangePicker({ value, onChange }: { value: DayRange; onChange: (r
   );
 }
 
-function Month({ month, lang, range, today, disabled, onPick, onHover }: {
+export function Month({ month, lang, range, today, disabled, onPick, onHover }: {
   month: string; lang: Lang; range: DayRange; today: string; disabled: (day: string) => boolean;
   onPick: (day: string) => void; onHover?: (day: string) => void;
 }) {
@@ -168,7 +168,7 @@ function Month({ month, lang, range, today, disabled, onPick, onHover }: {
           const edge = day === range.from || day === range.to;
           const cls = ['cal-day', inside && 'in', day === range.from && 'from', day === range.to && 'to', day === today && 'today'].filter(Boolean).join(' ');
           return (
-            <button key={day} type="button" className={cls} disabled={disabled(day)} aria-pressed={edge}
+            <button key={day} type="button" className={cls} data-day={day} disabled={disabled(day)} aria-pressed={edge}
               aria-label={fullDate(day, lang)} onClick={() => onPick(day)}
               onMouseEnter={onHover ? () => onHover(day) : undefined} onFocus={onHover ? () => onHover(day) : undefined}>
               {i + 1}

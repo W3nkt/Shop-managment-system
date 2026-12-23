@@ -159,8 +159,8 @@ export const GUIDES: Guide[] = [
   },
   {
     id: 'intake', chapter: 'stock', roles: ALL,
-    title: 'ກວດຮັບເຄື່ອງແກະກ່ອງ ແລະ ມືສອງ',
-    intro: 'ເຄື່ອງແກະກ່ອງ ແລະ ມືສອງ ຕ້ອງກວດກ່ອນວາງຂາຍ. ເຄື່ອງໃໝ່ຊີນບໍ່ຕ້ອງກວດ.',
+    title: 'ກວດຮັບເຄື່ອງລີເຟີ ແລະ ເຄື່ອງເດີມ',
+    intro: 'ເຄື່ອງລີເຟີ ແລະ ເຄື່ອງເດີມ ຕ້ອງກວດກ່ອນວາງຂາຍ. ເຄື່ອງໃໝ່ຊີນບໍ່ຕ້ອງກວດ.',
     steps: [
       { tab: 'scan', at: imeiBox, text: 'ສະແກນ ຫຼື ພິມ IMEI ຂອງເຄື່ອງທີ່ມີສະຖານະ {st_intake}, ແລ້ວແຕະ {find}.' },
       { at: { key: 'st_intake', in: 'form' }, text: 'ກວດເຄື່ອງ ແລ້ວໝາຍ {icloudOff} ແລະ {notBlacklisted}. ໃສ່ {battery} ແລະ ເລືອກ {grade}.' },
@@ -176,7 +176,7 @@ export const GUIDES: Guide[] = [
       { tab: 'stock', at: { key: 'toConfirm' }, tap: true, roles: SUPER, text: 'ແຕະ {toConfirm} (ສະແດງເມື່ອມີສິນຄ້າລໍຖ້າ). ທ່ານເຫັນທຸກສາຂາ ແລະ ຢືນຢັນແທນສາຂາໄດ້.' },
       { tab: 'stock', param: 'incoming', at: { key: 'scanCode' }, text: 'ແຕະ {scan} ແລ້ວສະແກນ IMEI ຂອງແຕ່ລະເຄື່ອງທີ່ມາຮອດ. ເຄື່ອງທີ່ສະແກນຈະຖືກໝາຍ.' },
       { at: { key: 'tickAll' }, text: 'ຫຼື ແຕະ {tickAll} ເມື່ອນັບແລ້ວວ່າມາຮອດຄົບ.' },
-      { at: { key: 'confirmReceived' }, text: 'ແຕະ {confirmReceived}. ເຄື່ອງໃໝ່ຊີນ ພ້ອມຂາຍທັນທີ; ເຄື່ອງແກະກ່ອງ ແລະ ມືສອງ ໄປທີ່ {st_intake}. ຢືນຢັນສະເພາະເຄື່ອງທີ່ຢູ່ໃນມືແທ້.' },
+      { at: { key: 'confirmReceived' }, text: 'ແຕະ {confirmReceived}. ເຄື່ອງໃໝ່ຊີນ ພ້ອມຂາຍທັນທີ; ເຄື່ອງລີເຟີ ແລະ ເຄື່ອງເດີມ ໄປທີ່ {st_intake}. ຢືນຢັນສະເພາະເຄື່ອງທີ່ຢູ່ໃນມືແທ້.' },
     ],
   },
   {
@@ -219,12 +219,12 @@ export const GUIDES: Guide[] = [
     intro: 'ໃຊ້ເມື່ອຊື້ໂທລະສັບລອບໃໝ່ຈາກຜູ້ສະໜອງ. ໜ້ານີ້ມີແຕ່ໂທລະສັບ: ອຸປະກອນເສີມມີໜ້າຂອງມັນເອງ (ເບິ່ງຄູ່ມື ເພີ່ມສະຕັອກອຸປະກອນເສີມ). ສິນຄ້າໃໝ່ເຂົ້າສາຂາ VTE ກ່ອນ, ແລ້ວໃຊ້ ຍ້າຍໄປສາຂາອື່ນ ສົ່ງຕໍ່.',
     steps: [
       { tab: 'stock', at: { key: 'addPhoneStock' }, tap: true, text: 'ໃນ {stock}, ແຕະ {addPhoneStock}.' },
-      { at: { key: 'purchase', in: '.card' }, text: '{purchase}: {branch} ເລືອກ VTE ໄວ້ໃຫ້ແລ້ວ (ປ່ຽນໄດ້). ເລືອກ {supplier} ແລະ ໃສ່ {invoiceNo}: ບັງຄັບທັງສອງ. ແລ້ວໃສ່ {purchasedOn}.' },
+      { at: { key: 'purchase', in: '.card' }, text: '{purchase}: {branch} ເລືອກ VTE ໄວ້ໃຫ້ແລ້ວ (ປ່ຽນໄດ້). ເລືອກ {supplier} (ບັງຄັບ). {invoiceNo} ບໍ່ບັງຄັບ: ໃສ່ຖ້າມີ. ແລ້ວໃສ່ {purchasedOn}.' },
       { at: { key: 'costsSection', in: '.card' }, text: 'ເລືອກ {currency} ບາດ ຫຼື ກີບ. ຖ້າເປັນບາດ ໃສ່ {fxRate} (ອັດຕາຂາຍຂອງ BCEL). ຄ່າຂົນສົ່ງບໍ່ໃສ່ຢູ່ນີ້: ໃສ່ເປັນ {moveFee} ຕອນ {moveToBranch}.' },
       { at: { key: 'model', in: '.field' }, text: 'ພິມ {model} ເຊັ່ນ 15 Pro Max. ລຸ້ນທີ່ຍັງບໍ່ມີ ລະບົບຈະສ້າງໃຫ້.' },
-      { at: { key: 'storage', in: '.field' }, text: 'ເລືອກ {storage}, ສີ ແລະ {condition}: ໃໝ່, ແກະກ່ອງ ຫຼື ມືສອງ. {region} ບໍ່ບັງຄັບ.' },
+      { at: { key: 'storage', in: '.field' }, text: 'ເລືອກ {storage}, ສີ ແລະ {condition}: ໃໝ່, ເຄື່ອງລີເຟີ ຫຼື ເຄື່ອງເດີມ. {region} ບໍ່ບັງຄັບ.' },
       { at: { key: 'buyPrice', in: '.field' }, text: 'ໃສ່ {buyPrice} ຕໍ່ເຄື່ອງ, {salePrice} ແລະ {floorPrice}. ແຕະ {floorUseAuto} ເພື່ອໃຊ້ ຕົ້ນທຶນ + ກຳໄລທີ່ຕັ້ງໄວ້. ລາຄາຕ່ຳສຸດ ຕ່ຳກວ່າຄ່າທີ່ຄິດໄລ່ບໍ່ໄດ້.' },
-      { at: { key: 'imeis', in: '.field' }, text: 'ໃສ່ IMEI ແຖວລະອັນ, ແຕະ {scanImeis} ແລ້ວສະແກນຕໍ່ກັນໄປ, ຫຼື ໃຊ້ເຄື່ອງສະແກນບາໂຄດ (USB/Bluetooth) ໄດ້ເລີຍ: IMEI ເຂົ້າລຸ້ນສຸດທ້າຍ. IMEI ທີ່ຜິດຈະຖືກໝາຍ, IMEI ທີ່ຊ້ຳຈະບໍ່ຖືກຮັບ.' },
+      { at: { key: 'imeis', in: '.field' }, text: 'ໜຶ່ງກ່ອງ ຕໍ່ ໜຶ່ງເຄື່ອງ: ແຕະ {scanImeis} ເພື່ອສະແກນ IMEI ແລະ IMEI2 ຂອງເຄື່ອງນັ້ນ, ຫຼື ພິມແລ້ວກົດ Enter. ແຕະ “ເພີ່ມເຄື່ອງອື່ນ” ສຳລັບເຄື່ອງຕໍ່ໄປ. ບັນທຶກແຕ່ IMEI ທຳອິດຂອງແຕ່ລະເຄື່ອງ. ເຄື່ອງສະແກນບາໂຄດ (USB/Bluetooth) ເພີ່ມເປັນເຄື່ອງໃໝ່ໃນລຸ້ນສຸດທ້າຍ. ແຕະ ✕ ເພື່ອລຶບ. IMEI ທີ່ຜິດຈະຖືກໝາຍ, IMEI ທີ່ຊ້ຳຈະບໍ່ຖືກຮັບ.' },
       { at: { key: 'addLine' }, text: 'ມີລຸ້ນອື່ນໃນລອບດຽວກັນ: ແຕະ {addLine} ແລ້ວເຮັດຄືເກົ່າ. ລຸ້ນທີ່ປະໄວ້ຫວ່າງ ບໍ່ຖືກນັບ.' },
       { at: { key: 'summary', in: '.card' }, text: 'ກວດ {summary}: ຈຳນວນເຄື່ອງ, ລາຄາຊື້ ແລະ ຕົ້ນທຶນລວມ.' },
       { at: { key: 'sendToBranch' }, text: 'ແຕະ {sendToBranch}. ສາຂາຈະຢືນຢັນເມື່ອເຄື່ອງມາຮອດ. ເບິ່ງສິ່ງທີ່ຍັງບໍ່ຢືນຢັນໃນ {toConfirm}.' },
