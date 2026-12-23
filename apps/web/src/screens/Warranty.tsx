@@ -3,12 +3,12 @@ import {
   BadgeCheck, Camera, CheckCircle2, CircleAlert, ClipboardList, Hourglass, LoaderCircle, Phone, Plus, ScanBarcode, ShieldAlert,
   ShieldCheck, ShieldOff, ShieldX, Smartphone, Store, Wrench,
 } from 'lucide-react';
-import { formatKip, normalizeImei, type TextKey, type WarrantyCheck, type WarrantyState } from '@stock/shared';
+import { normalizeImei, type TextKey, type WarrantyCheck, type WarrantyState } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { fullDate, shortDate, useApp, useLoad } from '../lib/app';
 import { padBill, warrantyLabel } from '../lib/bill';
 import { conditionKey, type Tone } from '../lib/status';
-import { Alert, Badge, CardHead, CopyButton, Field, Skeleton, toast } from '../components/ui';
+import { Alert, Badge, CardHead, CopyButton, Field, Kip, Skeleton, toast } from '../components/ui';
 import { ScannerModal, imeiIn } from '../components/Scanner';
 import { BillGadgets, PrintBillButton } from './Gadgets';
 import { ParcelPhotos } from '../components/Photos';
@@ -83,11 +83,11 @@ export function WarrantyPanel({ code, onOpenPhone }: { code: string; onOpenPhone
               <div className="mini-stat wide"><span><Smartphone size={13} /> {data.product_name}</span>
                 <b className="mono row gap-xs">{phone}<CopyButton text={phone} /></b></div>
               {data.condition && <div className="mini-stat"><span>{t('condition')}</span><b>{t(conditionKey(data.condition))}</b></div>}
-              <div className="mini-stat"><span>{t('priceShort')}</span><b>{formatKip(data.price ?? 0, true)}</b></div>
+              <div className="mini-stat"><span>{t('priceShort')}</span><b><Kip value={data.price ?? 0} /></b></div>
             </>
           )}
           {(!phone || (data.gadgets?.length ?? 0) > 0) && data.total != null && (
-            <div className="mini-stat"><span>{t('billTotal')}</span><b>{formatKip(data.total, true)}</b></div>
+            <div className="mini-stat"><span>{t('billTotal')}</span><b><Kip value={data.total} /></b></div>
           )}
           <div className="mini-stat"><span><Store size={13} /> {t('branch')}</span><b>{data.branch_name}</b></div>
           {data.sold_at && <div className="mini-stat"><span>{t('soldOn')}</span><b>{fullDate(data.sold_at, lang)}</b></div>}

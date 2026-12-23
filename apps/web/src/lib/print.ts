@@ -16,7 +16,8 @@ function cleanup() {
   }
 }
 
-export function printElement(el: HTMLElement, widthMm: number, heightMm?: number, fileName?: string) {
+/** marginMm: blank edge on every page, for documents that run over several pages. */
+export function printElement(el: HTMLElement, widthMm: number, heightMm?: number, fileName?: string, marginMm = 0) {
   cleanup();
   if (fileName) {
     savedTitle = document.title;
@@ -29,7 +30,7 @@ export function printElement(el: HTMLElement, widthMm: number, heightMm?: number
   document.body.appendChild(root);
   const page = document.createElement('style');
   page.dataset.printPage = '';
-  page.textContent = `@page { size: ${widthMm}mm ${h}mm; margin: 0; }`;
+  page.textContent = `@page { size: ${widthMm}mm ${h}mm; margin: ${marginMm}mm; }`;
   document.head.appendChild(page);
   document.documentElement.classList.add('printing');
   window.addEventListener('afterprint', cleanup, { once: true });

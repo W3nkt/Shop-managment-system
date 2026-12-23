@@ -18,6 +18,7 @@ import { StockScreen } from './screens/Stock';
 import { ScanScreen } from './screens/Scan';
 import { CodScreen } from './screens/Cod';
 import { SettingsScreen } from './screens/More';
+import { TourProvider } from './components/Tour';
 import { DevelopedBy, LogoMark } from './components/Logo';
 import { syncPush } from './lib/push';
 
@@ -88,10 +89,11 @@ function Shell() {
     route.tab === 'stock' ? <StockScreen param={route.param} />
     : route.tab === 'scan' ? <ScanScreen imei={route.param} bill={route.bill ?? null} />
     : route.tab === 'cod' ? <CodScreen />
-    : route.tab === 'settings' ? <SettingsScreen />
+    : route.tab === 'settings' ? <SettingsScreen param={route.param} />
     : <DashboardScreen />;
 
   return (
+    <TourProvider>
     <div className="shell">
       <aside className="sidebar">
         <Brand />
@@ -147,6 +149,7 @@ function Shell() {
       </nav>
       <Toaster />
     </div>
+    </TourProvider>
   );
 }
 

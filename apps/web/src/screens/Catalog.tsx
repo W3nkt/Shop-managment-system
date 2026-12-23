@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Banknote, Bell, CalendarDays, Factory, Globe, Hash, PackageCheck, PackagePlus, Phone, Plus, Receipt, ScanBarcode,
-  Sparkles, Store, Tag, Trash, Truck, User,
+  LoaderCircle, Sparkles, Store, Tag, Trash, User,
 } from 'lucide-react';
 import {
   costFloor, formatKip, isValidImei, landedCosts, normalizeImei,
@@ -16,7 +16,7 @@ import { Alert, Avatar, Badge, CardHead, EmptyState, Field, Segmented, Skeleton,
 import { Select, type SelectOption } from '../components/Select';
 import { ColourPicker } from '../components/ColourPicker';
 import { ColourDot, PhoneArt } from '../components/PhoneArt';
-import { ScannerModal } from '../components/Scanner';
+import { ScannerModal, imeiIn, useScanGun } from '../components/Scanner';
 
 export { SubHeader };
 
@@ -94,7 +94,9 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
   const products = useLoad(() => api.products(), []);
   const productList = useMemo(() => products.data?.products ?? [], [products.data]);
   const suppliers = useLoad(() => api.suppliers(), []);
-  const [toBranch, setToBranch] = useState<string>(branch ?? me.branch_id ?? '');
+  // New stock lands in Vientiane (VTE) first; Move to branch sends it on.
+  const vte = me.branches.find((b) => /\bvte\b|vientiane|ວຽງຈັນ/i.test(b.name))?.id;
+  const [toBranch, setToBranch] = useState<string>(vte ?? branch ?? me.branch_id ?? '');
   const [supplier, setSupplier] = useState('');
   const [invoice, setInvoice] = useState('');
   const [date, setDate] = useState(() => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Vientiane' }));
@@ -104,7 +106,6 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
   const quote = useLoad(() => api.thbQuote(), []);
   const bcel = quote.data?.quote.available ? quote.data.quote.bcel_sell : null;
   useEffect(() => { if (bcel) setFx((v) => v || String(bcel)); }, [bcel]);
-  const [shipping, setShipping] = useState('');
   const [lines, setLines] = useState<Line[]>([emptyLine()]);
   const [sealed, setSealed] = useState(true);
   const [tried, setTried] = useState(false);
@@ -125,32 +126,38 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
   }, [productList, t]);
 
   const rate = currency === 'LAK' ? 1 : digits(fx);
-  // Landed cost preview, the same split the database uses.
+  // Landed cost preview, the same as the database: the buying price in kip.
+  // (No shipping here: what moving stock costs is added on Move to branch.)
   const preview = useMemo(() => {
     const prices = lines.flatMap((l) => parseImeis(l.imeis).map(() => digits(l.price)));
     if (!prices.length || !rate) return [] as number[];
-    const costs = landedCosts(prices, digits(shipping), rate);
+    const costs = landedCosts(prices, 0, rate);
     let i = 0;
     return lines.map((l) => { const n = parseImeis(l.imeis).length; const c = n ? costs[i] : 0; i += n; return c; });
-  }, [lines, shipping, rate]);
+  }, [lines, rate]);
   // Each line's cost per phone in kip, and from it the lowest price (cost + margin).
-  // Lines without IMEIs yet count as one phone, so the price shows while typing.
   const rules = useLoad(() => api.priceRules(), []);
   const margin = rules.data?.floor_margin_pct ?? null;
-  const unitCosts = useMemo(() => {
-    const goodsAll = lines.reduce((a, l) => a + Math.max(parseImeis(l.imeis).length, 1) * digits(l.price), 0);
-    return lines.map((l) => {
-      const p = digits(l.price);
-      return rate && p ? Math.round((p + (goodsAll > 0 ? (digits(shipping) * p) / goodsAll : 0)) * rate) : 0;
-    });
-  }, [lines, shipping, rate]);
+  const unitCosts = lines.map((l) => (rate && digits(l.price) ? Math.round(digits(l.price) * rate) : 0));
   const floors = unitCosts.map((c) => (margin != null && c ? costFloor(c, margin) : 0));
   // Not known yet (no margin loaded): keep the price on file rather than clear it.
   const floorOf = (l: Line, i: number) => (l.floorAuto && floors[i] ? floors[i] : l.floor ? digits(l.floor) : null);
+  // A line nobody has started is left out.
+  const blank = (l: Line) => !l.model && !l.imeis.trim() && !l.price;
+  const used = lines.filter((l) => !blank(l));
   const count = lines.reduce((a, l) => a + parseImeis(l.imeis).length, 0);
   const goods = lines.reduce((a, l) => a + parseImeis(l.imeis).length * digits(l.price), 0);
-  const landedTotal = rate ? Math.round((goods + digits(shipping)) * rate) : 0;
+  const landedTotal = rate ? Math.round(goods * rate) : 0;
   const cur = currency === 'THB' ? '฿' : '₭';
+  /** A scanned IMEI joins the last phone line (a new one when there is none). */
+  const addImei = (code: string) => setLines((ls) => {
+    const at = ls.length - 1;
+    if (at < 0) return [{ ...emptyLine(), imeis: code }];
+    if (ls.some((l) => parseImeis(l.imeis).includes(code))) return ls;
+    return ls.map((l, j) => (j === at ? { ...l, imeis: `${l.imeis.trim()}${l.imeis.trim() ? '\n' : ''}${code}` } : l));
+  });
+  // A barcode scanner (USB, Bluetooth) types IMEIs straight onto the last line, while no field has the cursor.
+  useScanGun((c) => { const imei = imeiIn(c); if (imei) addImei(imei); else toast(`${t('invalidImei')}: ${c}`, 'danger'); }, scanLine === null);
 
   /** Change what a line is; prices that came from the product on file follow the new match. */
   const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => {
@@ -176,22 +183,29 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
 
   const submit = async () => {
     setErr(null); setOk(null); setTried(true);
-    if (lines.some((l) => !l.colour.trim())) return setErr(t('pickColour'));
-    const all = lines.flatMap((l) => parseImeis(l.imeis));
+    if (!used.length) return setErr(t('needImeis'));
+    if (!toBranch && me.role === 'super_admin') return setErr(t('pickBranch'));
+    if (used.some((l) => !l.model.trim())) return setErr(t('pickModel'));
+    if (used.some((l) => !l.colour.trim())) return setErr(t('pickColour'));
+    const all = used.flatMap((l) => parseImeis(l.imeis));
     const bad = all.find((x) => !isValidImei(x));
     if (bad) return setErr(`${t('invalidImei')}: ${bad}`);
     const twice = all.find((x, i) => all.indexOf(x) !== i);
     if (twice) return setErr(`${t('duplicateImei')}: ${twice}`);
-    if (lines.some((l) => !parseImeis(l.imeis).length)) return setErr(t('needImeis'));
+    if (used.some((l) => !parseImeis(l.imeis).length)) return setErr(t('needImeis'));
+    if (used.some((l) => !l.price || !l.sale)) return setErr(t('needPrice'));
+    if (!supplier || !invoice.trim()) return setErr(t('needSupplierInvoice'));
     if (!rate) return setErr(t('fxRate'));
-    if (lines.some((l, i) => !l.floorAuto && floors[i] && digits(l.floor) < floors[i])) return setErr(`${t('floorBelowCost')} ${t('landedCost').toLowerCase()} + ${margin}%`);
-    if (lines.some((l, i) => (floorOf(l, i) ?? 0) > digits(l.sale))) return setErr(`${t('floorPrice')} > ${t('salePrice')}`);
+    const at = (l: Line) => lines.indexOf(l);
+    if (used.some((l) => !l.floorAuto && floors[at(l)] && digits(l.floor) < floors[at(l)])) return setErr(`${t('floorBelowCost')} ${t('landedCost').toLowerCase()} + ${margin}%`);
+    if (used.some((l) => (floorOf(l, at(l)) ?? 0) > digits(l.sale))) return setErr(`${t('floorPrice')} > ${t('salePrice')}`);
     setBusy(true);
     try {
       // Find or make each line's product, and keep its prices up to date.
       let known = [...productList];
       const ids: string[] = [];
-      for (const [i, l] of lines.entries()) {
+      for (const l of used) {
+        const i = at(l);
         const prices = { sale_price: l.sale ? digits(l.sale) : null, floor_price: floorOf(l, i) };
         let p = matchOf(l, known);
         if (!p) {
@@ -213,41 +227,42 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
         }
         ids.push(p.id);
       }
-      const r = await api.receivePurchase({
-        branch_id: toBranch || undefined, supplier_id: supplier, invoice_no: invoice.trim(), purchased_on: date,
-        currency, fx_to_kip: rate, shipping_cost: digits(shipping), sealed,
-        lines: lines.map((l, i) => ({ product_id: ids[i], unit_price: digits(l.price), imeis: parseImeis(l.imeis) })),
+      const r = await api.receiveStock({
+        branch_id: toBranch || undefined, supplier_id: supplier || null, invoice_no: invoice.trim() || undefined, purchased_on: date,
+        currency, fx_to_kip: rate, sealed,
+        lines: used.map((l, i) => ({ product_id: ids[i], unit_price: digits(l.price), imeis: parseImeis(l.imeis) })),
+        gadgets: [],
       });
       // The phones are on their way: the branch confirms them (sealed ones then go straight on sale).
       const text = `${t('sentToBranch')}: ${r.devices} ${t('phones')} · ${t('branchConfirms')}`;
       setOk(text);
       toast(text);
       setLines([emptyLine()]);
-      setInvoice(''); setShipping(''); setTried(false);
+      setInvoice(''); setTried(false);
       products.reload();
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   };
 
   return (
     <>
-      <SubHeader title={t('addStock')} subtitle={t('receiveStock')} onBack={onBack} />
-      <form className="grid-main" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <SubHeader title={t('addPhoneStock')} subtitle={t('receiveStock')} onBack={onBack} />
+      <form className="grid-main" noValidate onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <div className="stack">
           <section className="card">
             <CardHead icon={Receipt} title={t('purchase')} />
             <div className="fields two">
               {me.role === 'super_admin' && (
                 <Field label={t('branch')} icon={Store}>
-                  <Select required value={toBranch} onChange={setToBranch} placeholder={t('pickBranch')} label={t('branch')}
+                  <Select value={toBranch} onChange={setToBranch} placeholder={t('pickBranch')} label={t('branch')}
                     options={me.branches.map((b) => ({ value: b.id, label: b.name }))} />
                 </Field>
               )}
-              <Field label={t('supplier')} icon={Factory}>
-                <Select required value={supplier} onChange={setSupplier} placeholder={t('pickSupplier')} label={t('supplier')}
+              <Field label={t('supplier')} icon={Factory} error={tried && !supplier ? t('needSupplierInvoice') : null}>
+                <Select value={supplier} onChange={setSupplier} placeholder={t('pickSupplier')} label={t('supplier')}
                   options={(suppliers.data?.suppliers ?? []).map((s) => ({ value: s.id, label: s.name, hint: s.country }))} />
               </Field>
-              <Field label={t('invoiceNo')} icon={Hash}>
-                <input required value={invoice} onChange={(e) => setInvoice(e.target.value)} autoComplete="off" />
+              <Field label={t('invoiceNo')} icon={Hash} error={tried && !invoice.trim() ? t('needSupplierInvoice') : null}>
+                <input value={invoice} onChange={(e) => setInvoice(e.target.value)} autoComplete="off" />
               </Field>
               <Field label={t('purchasedOn')} icon={CalendarDays}>
                 <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
@@ -266,9 +281,6 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
                   <input inputMode="decimal" required value={fx} onChange={(e) => setFx(e.target.value.replace(/[^\d.]/g, ''))} />
                 </Field>
               )}
-              <Field label={`${t('shipping')} (${currency})`} icon={Truck} optional={t('optional')}>
-                <input inputMode="numeric" value={shipping} onChange={(e) => setShipping(reformat(e.target.value))} />
-              </Field>
             </div>
           </section>
 
@@ -303,7 +315,6 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
           <div>
             <div className="summary-row"><span className="muted">{t('phoneCount')}</span><b>{count}</b></div>
             <div className="summary-row"><span className="muted">{t('unitPrice')}</span><b>{cur} {goods.toLocaleString('en-US')}</b></div>
-            <div className="summary-row"><span className="muted">{t('shipping')}</span><b>{cur} {digits(shipping).toLocaleString('en-US')}</b></div>
             <div className="summary-row summary-total"><span>{t('totalCost')}</span><b className="accent">{landedTotal ? formatKip(landedTotal) : '–'}</b></div>
           </div>
           <label className="check check-card">
@@ -320,7 +331,7 @@ export function ReceiveScreen({ onBack }: { onBack: () => void }) {
             </Alert>
           )}
           <button className="btn primary lg block" disabled={busy || !count}>
-            <PackagePlus size={18} /> {t('sendToBranch')} · {count}
+            {busy ? <LoaderCircle className="spin" size={18} /> : <PackagePlus size={18} />} {t('sendToBranch')} · {count}
           </button>
         </aside>
       </form>
@@ -373,7 +384,7 @@ function LineCard({ i, l, total, currency, landed, tried, unitCost, floorCalc, m
         {l.model && l.colour && (match
           ? <Badge tone="info">{t('knownModel')}</Badge>
           : <Badge tone="accent" icon={Sparkles}>{t('newModel')}</Badge>)}
-        {total > 1 && <button type="button" className="icon-btn" onClick={onRemove} aria-label={t('remove')}><Trash size={18} /></button>}
+        {(total > 1 || l.model || l.imeis) && <button type="button" className="icon-btn" onClick={onRemove} aria-label={t('remove')}><Trash size={18} /></button>}
       </div>
 
       <div className="line-grid">

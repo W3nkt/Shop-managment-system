@@ -126,6 +126,7 @@ export interface Dashboard {
   gadgets_sold: number;
   gadget_revenue: number | null; // in revenue too; null for staff
   fx_gain: number | null; // the shop's extra on baht payments, in revenue and profit too; null for staff
+  return_fees: number | null; // kept from phones brought back with nothing wrong; in revenue and profit; null for staff
   gadget_stock_units: number;
   gadget_stock_value: number | null; // null for staff
   gadget_low: number; // gadgets below their minimum stock
@@ -165,6 +166,7 @@ export interface CodParcel {
   district: string | null;
   courier_branch: string | null;
   received_by_buyer_at: string | null;
+  deposit: number; // paid before; the courier collects cod_amount, the rest
   gadget_qty: number; // gadgets in the parcel with the phone
   photos: ParcelPhoto[];
   late: boolean;
@@ -199,10 +201,14 @@ export interface OnlineSale {
   /** Paid in baht: the shop's rate the seller showed the buyer (the sale stops if it changed). */
   currency?: Currency;
   thb_rate?: number;
+  /** COD only: paid before (kip); the courier collects the rest. */
+  deposit?: number;
+  /** Reserved: kept in the shop for the buyer until it is sent. */
+  hold?: boolean;
 }
 
 /** What became of a sale. Returned and failed sales are not in revenue. */
-export type SaleState = 'sold' | 'delivering' | 'waiting_cod' | 'returned' | 'failed';
+export type SaleState = 'sold' | 'reserved' | 'delivering' | 'waiting_cod' | 'returned' | 'failed';
 
 export interface SaleRow {
   /** phone: a phone sale (with the gadgets on its bill). gadgets: a bill of gadgets alone. */
@@ -232,6 +238,9 @@ export interface SaleRow {
   pay_currency: Currency;
   paid_thb: number | null; // the baht the buyer paid, when pay_currency is THB
   seller: string | null; // who made the sale
+  deposit: number; // an online order's deposit
+  cod_amount: number | null; // what the courier collects
+  return_fee: number | null; // a phone brought back with nothing wrong: what the shop kept
 }
 
 /**
@@ -273,6 +282,7 @@ interface BillBase {
   tracking_no: string | null;
   delivery_status: DeliveryStatus | null;
   cod_amount: number | null;
+  deposit: number; // paid before, online; the courier collects cod_amount
   receiver_name: string | null;
   receiver_phone: string | null;
   province: string | null;
@@ -298,6 +308,8 @@ export interface DeviceSale extends BillBase {
   grade: string | null;
   battery_health: number | null;
   return_reason: string | null;
+  return_fee: number | null; // kept by the shop when it came back
+  refund_amount: number | null; // paid back to the buyer
 }
 
 /** A bill of gadgets alone, sold at the counter. */
@@ -543,6 +555,8 @@ export interface GadgetOnlineSale {
   customer: { name?: string; phone: string; province: string; district: string };
   currency?: Currency;
   thb_rate?: number;
+  deposit?: number;
+  hold?: boolean;
 }
 
 /** Evidence on a parcel: the box packed, and handed over or delivered. */
@@ -564,6 +578,29 @@ export interface GadgetReceipt {
   fx_to_kip: number; // 1 for LAK
   shipping_cost: number; // in the purchase currency
   lines: { gadget_id: string; qty: number; unit_price: number }[];
+}
+
+/** The owner: phones and gadgets of one invoice, on one page. */
+export interface StockReceipt {
+  branch_id?: string;
+  supplier_id?: string | null; // phones need it, and the invoice number
+  invoice_no?: string;
+  purchased_on?: string;
+  currency: Currency;
+  fx_to_kip: number;
+  sealed?: boolean;
+  lines: { product_id: string; unit_price: number; imeis: string[] }[];
+  gadgets: { gadget_id: string; qty: number; unit_price: number; sale_price?: number | null; floor_price?: number | null }[];
+}
+
+/** Move to branch: phones and gadgets together; the fee (kip) is added to their cost. */
+export interface StockTransfer {
+  from_branch?: string | null;
+  to_branch: string;
+  imeis: string[];
+  gadgets: { gadget_id: string; qty: number }[];
+  fee?: number;
+  note?: string;
 }
 
 /** The baht rate today: BCEL's selling rate, the shop's extra and the rate sales use. */

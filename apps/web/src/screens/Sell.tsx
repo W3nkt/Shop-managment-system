@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Banknote, Camera, Globe, HandCoins, Hash, Headphones, Info, LoaderCircle, MapPin, PackageCheck, PackageX, Phone, Printer,
-  ReceiptText, Send, ShieldCheck, ShoppingBag, Sticker, Store, Truck, Undo2, UserRound,
+  ReceiptText, Send, ShieldCheck, ShoppingBag, Sticker, Store, Tag, Truck, Undo2, UserRound, Wallet, CircleX,
 } from 'lucide-react';
 import {
   formatKip, formatThb, placeLabel, seesMoney, type Currency, type DeviceSale, type PaymentType, type TextKey, type WarrantyState,
@@ -9,7 +9,7 @@ import {
 import { api } from '../lib/supabase';
 import { dateTime, fullDate, useApp } from '../lib/app';
 import { DEFAULT_WARRANTY, padBill, WARRANTY_CHOICES, warrantyLabel } from '../lib/bill';
-import { Alert, Badge, CardHead, Field, Segmented } from '../components/ui';
+import { Alert, Badge, CardHead, Field, Kip, Segmented, Switch } from '../components/ui';
 import { CourierLogo } from '../components/CourierLogo';
 import { billTotal, PrintModal, type PrintDoc } from './Print';
 import { PayCurrency, payFields, thbDue, useThbQuote } from '../components/Baht';
@@ -43,6 +43,8 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
   const [payment, setPayment] = useState<PaymentType>('cash');
   const [currency, setCurrency] = useState<Currency>('LAK');
   const [ship, setShip] = useState<ShipTo>(BLANK_SHIP);
+  const [deposit, setDeposit] = useState('');
+  const [hold, setHold] = useState(false);
   const [warranty, setWarranty] = useState(() => {
     const last = Number(localStorage.getItem(LAST_WARRANTY));
     return (WARRANTY_CHOICES as readonly number[]).includes(last) && localStorage.getItem(LAST_WARRANTY) !== null ? last : DEFAULT_WARRANTY;
@@ -60,6 +62,12 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
   const thb = useThbQuote();
   const cur: Currency = payment === 'cod' ? 'LAK' : currency;
   const due = thbDue(cur, thb.quote, total);
+  // COD only: a deposit paid before; the courier collects the rest.
+  const withDeposit = online && payment === 'cod';
+  const dep = withDeposit ? Number(digitsOf(deposit)) || 0 : 0;
+  const depositErr = dep > 0 && dep >= total ? t('depositTooBig') : null;
+  // What the courier collects: the total less the deposit already paid.
+  const codDue = dep > 0 && !depositErr ? total - dep : total;
   const { couriers, loaded, courier } = useCouriers(ship, setShip);
 
   const errors = { price: kip > 0 ? null : t('needPrice'), ...shipErrors(ship, online, courier, t) };
@@ -70,6 +78,7 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
     setTried(true);
     setErr(null);
     if (invalid || tooLow) return setErr(tooLow ? `${t('floorPrice')}: ${formatKip(floorPrice!)}` : t('fixFields'));
+    if (depositErr) return setErr(depositErr);
     const problem = cartProblem(gadgets, seesMoney(me.role), t);
     if (problem) return setErr(problem);
     const lines = gadgets.length ? cartLinesIn(gadgets) : undefined;
@@ -80,10 +89,10 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
       if (online) {
         await api.sellOnline({
           imei, price: kip, payment: payment === 'transfer' ? 'transfer' : 'cod', warranty_days: warranty,
-          ...shipPayload(ship), gadgets: lines, ...pay,
+          ...shipPayload(ship), gadgets: lines, ...pay, deposit: dep, hold,
         });
         rememberCourier(courier!.id);
-        onDone(`${t('sendWith')} ${courier!.name} ✓`);
+        onDone(hold ? `${t('reserved')} ✓` : `${t('sendWith')} ${courier!.name} ✓`);
       } else {
         await api.sellInStore({
           imei, price: kip, payment: payment === 'transfer' ? 'transfer' : 'cash', warranty_days: warranty,
@@ -126,6 +135,14 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
 
       {payment !== 'cod' && <PayCurrency value={currency} onChange={setCurrency} quote={thb.quote} totalKip={total} />}
 
+      {withDeposit && (
+        <Field label={t('orderDeposit')} icon={Wallet} optional={t('optional')} error={depositErr}
+          hint={dep > 0 && !depositErr ? `${t('codRest')}: ${formatKip(total - dep)}` : t('depositHint')}>
+          <input inputMode="numeric" value={deposit} placeholder="500,000" onChange={(e) => setDeposit(kipInput(e.target.value))} />
+        </Field>
+      )}
+      {online && <Switch checked={hold} onChange={setHold} label={t('reserveOrder')} hint={t('reserveHint')} />}
+
       <div className="field">
         <span className="field-label row gap-xs" id="sell-warranty"><ShieldCheck size={14} aria-hidden /> {t('warranty')}</span>
         <div className="chips wrap warranty-chips" role="radiogroup" aria-labelledby="sell-warranty">
@@ -158,9 +175,9 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
           <span className="small muted row gap-xs ellipsis"><MapPin size={13} aria-hidden /> {placeLabel(ship.province, ship.district, lang)}{ship.branch.trim() ? ` · ${ship.branch.trim()}` : ''}</span>
         )}
         <button className="btn primary lg block" disabled={busy}>
-          {busy ? <LoaderCircle className="spin" size={18} /> : online ? <Send size={18} /> : <ShoppingBag size={18} />}
+          {busy ? <LoaderCircle className="spin" size={18} /> : online && hold ? <Tag size={18} /> : online ? <Send size={18} /> : <ShoppingBag size={18} />}
           <span className="ellipsis">
-            {online ? `${t('sendWith')} ${courier?.name ?? t('courier')}` : t('sell')}{total ? ` · ${due != null ? formatThb(due) : formatKip(total)}` : ''}
+            {online && hold ? t('reserveBtn') : online ? `${t('sendWith')} ${courier?.name ?? t('courier')}` : t('sell')}{total ? ` · ${due != null ? formatThb(due) : formatKip(codDue)}` : ''}
           </span>
         </button>
       </div>
@@ -220,9 +237,12 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
         </Alert>
       )}
       <div className="kv">
-        <div className="mini-stat"><span><Banknote size={13} /> {t('price')}</span><b className={refunded ? 'struck' : undefined}>{formatKip(sale.price, true)}</b></div>
-        {lines.length > 0 && <div className="mini-stat"><span><ReceiptText size={13} /> {t('billTotal')}</span><b>{formatKip(billTotal(sale), true)}</b></div>}
+        <div className="mini-stat"><span><Banknote size={13} /> {t('price')}</span><b className={refunded ? 'struck' : undefined}><Kip value={sale.price} /></b></div>
+        {lines.length > 0 && <div className="mini-stat"><span><ReceiptText size={13} /> {t('billTotal')}</span><b><Kip value={billTotal(sale)} /></b></div>}
         <div className="mini-stat"><span><HandCoins size={13} /> {t('payment')}</span><b>{payLabel}</b></div>
+        {sale.deposit > 0 && <div className="mini-stat"><span><Wallet size={13} /> {t('orderDeposit')}</span><b><Kip value={sale.deposit} /></b></div>}
+        {sale.deposit > 0 && sale.cod_amount != null && <div className="mini-stat"><span><Truck size={13} /> {t('codRest')}</span><b><Kip value={sale.cod_amount} /></b></div>}
+        {refunded && sale.return_fee ? <div className="mini-stat"><span><Undo2 size={13} /> {t('shopKeeps')}</span><b className="t-success"><Kip value={sale.return_fee} /></b></div> : null}
         {sale.courier && (
           <div className="mini-stat"><span><Truck size={13} /> {t('courier')}</span>
             <b className="courier-val"><CourierLogo name={sale.courier} size={22} />{sale.courier}</b></div>
@@ -262,6 +282,9 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
           {sale.delivery_status === 'out_for_delivery' && !packed && <p className="field-hint t-warn">{t('needPackedPhoto')}</p>}
         </div>
       )}
+      {sale.delivery_id && sale.delivery_status === 'packed' && !refunded && (
+        <ReservedActions deliveryId={sale.delivery_id} tracking={sale.tracking_no} busy={busy} onAct={act} />
+      )}
       {sale.delivery_id && sale.delivery_status === 'out_for_delivery' && (
         <div className="row gap-s">
           <button type="button" className="btn primary grow" disabled={busy || !packed}
@@ -292,15 +315,52 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
   );
 }
 
-/** A buyer brings a sold phone back. Its sale leaves revenue; the records stay. */
+/** A reserved order (deposit paid, the phone kept in the shop): send it now, or cancel. */
+function ReservedActions({ deliveryId, tracking, busy, onAct }: {
+  deliveryId: string; tracking: string | null; busy: boolean; onAct: (fn: () => Promise<unknown>, ok: string) => void;
+}) {
+  const { t } = useApp();
+  const [no, setNo] = useState(tracking ?? '');
+  return (
+    <form className="form" onSubmit={(e) => { e.preventDefault(); onAct(() => api.shipReserved(deliveryId, no.trim() || undefined), `${t('shipped')} ✓`); }}>
+      <Alert tone="info">{t('reserveHint')}</Alert>
+      <Field label={t('trackingNo')} icon={Hash} optional={t('optional')}>
+        <input className="mono" value={no} onChange={(e) => setNo(e.target.value)} autoComplete="off" />
+      </Field>
+      <div className="row gap-s">
+        <button className="btn primary grow" disabled={busy}><Send size={18} /> {t('shipNow')}</button>
+        <button type="button" className="btn danger" disabled={busy}
+          onClick={() => onAct(() => api.markDeliveryFailed(deliveryId, 'reservation cancelled'), t('reserveCancelled'))}>
+          <CircleX size={18} /> <span className="hide-sm">{t('cancelReserve')}</span>
+        </button>
+      </div>
+    </form>
+  );
+}
+
+const FEES = [15, 20, 30] as const;
+
+/**
+ * A buyer brings a sold phone back. Its sale leaves revenue; the records stay.
+ * With a problem the buyer gets all the money back; with nothing wrong the shop
+ * keeps 15, 20 or 30% (the seller chooses) and pays back the rest.
+ */
 export function ReturnForm({ imei, price, onDone }: { imei: string; price: number | null; onDone: (m: string) => void }) {
   const { t } = useApp();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
+  const [ok, setOk] = useState(false); // nothing wrong with the phone
+  const [pct, setPct] = useState<(typeof FEES)[number]>(30);
   const [tried, setTried] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const quick = [t('reasonChangedMind'), t('reasonDefect'), t('reasonWrongItem')];
+  const fee = ok && price != null ? Math.round((price * pct) / 100) : 0;
+  const pick = (q: string) => {
+    setReason(q);
+    if (q === t('reasonChangedMind')) setOk(true);
+    if (q === t('reasonDefect')) setOk(false);
+  };
 
   if (!open) {
     return (
@@ -317,14 +377,35 @@ export function ReturnForm({ imei, price, onDone }: { imei: string; price: numbe
       if (!reason.trim()) return;
       setBusy(true);
       try {
-        await api.returnSale(imei, reason.trim());
+        await api.returnSale(imei, reason.trim(), ok ? pct : 0);
         onDone(t('returnedDone'));
       } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
     }}>
       <CardHead icon={Undo2} tone="warn" title={t('returnTitle')} subtitle={price != null ? `− ${formatKip(price)}` : undefined} />
+      <div className="field">
+        <span className="field-label">{t('returnKind')}</span>
+        <Segmented label={t('returnKind')} value={ok ? 'ok' : 'problem'} onChange={(v) => setOk(v === 'ok')} className="block"
+          options={[{ id: 'problem', label: t('returnHasProblem') }, { id: 'ok', label: t('returnNoProblem') }]} />
+      </div>
+      {ok && (
+        <div className="field">
+          <span className="field-label" id="return-fee">{t('shopKeeps')}</span>
+          <div className="chips wrap" role="radiogroup" aria-labelledby="return-fee">
+            {FEES.map((p) => (
+              <button key={p} type="button" role="radio" aria-checked={pct === p} className={pct === p ? 'chip on' : 'chip'} onClick={() => setPct(p)}>{p}%</button>
+            ))}
+          </div>
+        </div>
+      )}
+      {price != null && (
+        <div className="kv">
+          {ok && <div className="mini-stat"><span>{t('shopKeeps')} {pct}%</span><b className="t-success"><Kip value={fee} /></b></div>}
+          <div className="mini-stat"><span>{t('refundBuyer')}</span><b><Kip value={price - fee} /></b></div>
+        </div>
+      )}
       <div className="chips wrap" role="group" aria-label={t('reason')}>
         {quick.map((q) => (
-          <button key={q} type="button" className={reason === q ? 'chip on' : 'chip'} aria-pressed={reason === q} onClick={() => setReason(q)}>{q}</button>
+          <button key={q} type="button" className={reason === q ? 'chip on' : 'chip'} aria-pressed={reason === q} onClick={() => pick(q)}>{q}</button>
         ))}
       </div>
       <Field label={t('reason')} error={tried && !reason.trim() ? t('needReason') : null}>

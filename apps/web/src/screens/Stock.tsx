@@ -14,6 +14,7 @@ import { Select } from '../components/Select';
 import { ScannerModal, imeiIn } from '../components/Scanner';
 import { PriceEdit, ReceiveScreen } from './Catalog';
 import { GadgetList, ReceiveGadgets, SellGadgets, StockKinds } from './Gadgets';
+import { MoveScreen } from './Move';
 import { IncomingActions, IncomingScreen } from './Incoming';
 
 const FILTERS: (DeviceStatus | 'all')[] = ['in_stock', 'reserved', 'out_for_delivery', 'intake', 'quarantine', 'returned', 'in_repair', 'all'];
@@ -46,6 +47,7 @@ export function StockScreen({ param }: { param: string | null }) {
   // The owner buys stock and sends it to a branch; the branch admin confirms what arrives.
   if (param === 'add' && seesCost(me.role)) return <ReceiveScreen onBack={() => navigate('stock')} />;
   if (param === 'gadget-receive' && seesCost(me.role)) return <ReceiveGadgets />;
+  if (param === 'move' && seesMoney(me.role) && me.branches.length > 1) return <MoveScreen />;
   if (param === 'incoming' && seesMoney(me.role)) return <IncomingScreen />;
   if (param === 'gadget-sell') return <SellGadgets />;
   if (param === 'gadgets') return <GadgetList />;

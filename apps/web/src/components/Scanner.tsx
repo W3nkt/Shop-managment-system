@@ -57,6 +57,37 @@ export function imeiIn(raw: string): string | null {
   return raw.match(/(?<!\d)\d{15}(?!\d)/g)?.find(isValidImei) ?? null;
 }
 
+/**
+ * A USB or Bluetooth barcode scanner types the code fast and presses Enter.
+ * Caught anywhere on the page except in a text field (which takes it itself),
+ * so scanning works without tapping a box first.
+ */
+export function useScanGun(onCode: (code: string) => void, enabled = true) {
+  const cb = useRef(onCode);
+  cb.current = onCode;
+  useEffect(() => {
+    if (!enabled) return;
+    let buf = '';
+    let last = 0;
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const now = performance.now();
+      if (now - last > 80) buf = ''; // a person types slower: start over
+      last = now;
+      if (e.key === 'Enter') {
+        if (buf.length >= 4) { e.preventDefault(); cb.current(buf); }
+        buf = '';
+      } else if (e.key.length === 1) {
+        buf += e.key;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [enabled]);
+}
+
 type Accept = 'imei' | 'bill' | 'any';
 
 /**

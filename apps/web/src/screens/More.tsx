@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { ChevronRight, Factory, Languages, LogOut, Monitor, Moon, Palette, ScrollText, Store, Sun, Users, type LucideIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BookOpenText, ChevronRight, Factory, Languages, LogOut, Monitor, Moon, Palette, ScrollText, Store, Sun, Users, type LucideIcon } from 'lucide-react';
 import { seesMoney } from '@stock/shared';
 import { supabase } from '../lib/supabase';
 import { useApp } from '../lib/app';
@@ -12,15 +12,21 @@ import { SuppliersScreen } from './Catalog';
 import { BranchScreen, BranchesScreen, PeopleCard } from './Branches';
 import { ActivityScreen } from './Activity';
 import { DevelopedBy } from '../components/Logo';
+import { navigate } from '../lib/router';
+import { GuideScreen } from './Guide';
 
-type Page = { name: 'suppliers' | 'branches' | 'people' | 'activity' } | { name: 'branch'; id: string | null };
+type Page = { name: 'suppliers' | 'branches' | 'people' | 'activity' | 'guide' } | { name: 'branch'; id: string | null };
+
+// #/settings/guide opens the handbook, so a guided tour can leave it and come back.
+const initial = (param: string | null): Page[] => (param === 'guide' ? [{ name: 'guide' }] : []);
 
 /** Settings: your account, suppliers, branches and people, look and language. */
-export function SettingsScreen() {
+export function SettingsScreen({ param = null }: { param?: string | null }) {
   const { t, me, lang, setLang } = useApp();
   const { mode, setMode } = useTheme();
   // A small stack, so Back returns to where you came from.
-  const [stack, setStack] = useState<Page[]>([]);
+  const [stack, setStack] = useState<Page[]>(() => initial(param));
+  useEffect(() => { setStack(initial(param)); }, [param]);
   const page = stack[stack.length - 1];
   const go = (p: Page) => { setStack((s) => [...s, p]); window.scrollTo({ top: 0 }); };
   const back = () => setStack((s) => s.slice(0, -1));
@@ -35,8 +41,10 @@ export function SettingsScreen() {
   }
   if (page?.name === 'people') return <SubPeople title={t('people')} onBack={back} branchId={me.branch_id} />;
   if (page?.name === 'activity') return <ActivityScreen onBack={back} />;
+  if (page?.name === 'guide') return <GuideScreen onBack={() => navigate('settings')} />;
 
   const items: { label: string; hint: string; icon: LucideIcon; tone: string; page: Page; show: boolean }[] = [
+    { label: t('guide'), hint: t('guideHint'), icon: BookOpenText, tone: 'tone-success', page: { name: 'guide' }, show: true },
     { label: t('activity'), hint: t('activityHint'), icon: ScrollText, tone: 'tone-accent', page: { name: 'activity' }, show: me.role === 'super_admin' },
     { label: t('suppliers'), hint: t('suppliersHint'), icon: Factory, tone: 'tone-info', page: { name: 'suppliers' }, show: admin },
     { label: t('branches'), hint: t('branchesHint'), icon: Store, tone: 'tone-violet', page: { name: 'branches' }, show: me.role === 'super_admin' },
@@ -61,7 +69,7 @@ export function SettingsScreen() {
           {items.some((i) => i.show) && (
           <nav className="card flush menu" aria-label={t('manage')}>
             {items.filter((i) => i.show).map((i) => (
-              <button key={i.label} type="button" className="menu-item" onClick={() => go(i.page)}>
+              <button key={i.label} type="button" className="menu-item" onClick={() => (i.page.name === 'guide' ? navigate('settings', 'guide') : go(i.page))}>
                 <span className={`card-icon ${i.tone}`}><i.icon size={19} aria-hidden /></span>
                 <span className="grow"><b>{i.label}</b><span className="sub">{i.hint}</span></span>
                 <ChevronRight size={18} aria-hidden />

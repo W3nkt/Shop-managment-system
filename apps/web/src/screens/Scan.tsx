@@ -3,12 +3,12 @@ import {
   ArrowRight, Banknote, BatteryMedium, Camera, CheckCheck, ClipboardCheck, History, Hourglass, LoaderCircle, ScanBarcode, Search, ShieldCheck, ShoppingCart, Store, Tag, Truck,
 } from 'lucide-react';
 import {
-  DEVICE_STATUSES, DEVICE_TRANSITIONS, formatKip, isValidImei, normalizeImei, seesCost, seesMoney, type Device, type DeviceSale, type DeviceStatus,
+  DEVICE_STATUSES, DEVICE_TRANSITIONS, isValidImei, normalizeImei, seesCost, seesMoney, type Device, type DeviceSale, type DeviceStatus,
 } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { dateTime, useApp } from '../lib/app';
 import { ageTone, conditionKey, STATUS_META } from '../lib/status';
-import { Alert, Badge, CardHead, CopyButton, EmptyState, Field, PageHeader, Segmented, StatusPill, toast } from '../components/ui';
+import { Alert, Badge, CardHead, CopyButton, EmptyState, Field, Kip, PageHeader, Segmented, StatusPill, toast } from '../components/ui';
 import { PhoneArt } from '../components/PhoneArt';
 import { Select } from '../components/Select';
 import { ScannerModal } from '../components/Scanner';
@@ -72,6 +72,8 @@ export function ScanScreen({ imei: fromRoute, bill: billRoute }: { imei: string 
     await lookup(imei);
   };
   const d = found?.device;
+  // Reserved for a buyer (deposit taken, not sent yet): its order shows, not the sell form.
+  const held = d?.status === 'reserved' && found?.sale?.delivery_status === 'packed' && !found.sale.refunded_at;
 
   return (
     <>
@@ -112,24 +114,24 @@ export function ScanScreen({ imei: fromRoute, bill: billRoute }: { imei: string 
               <div className="kv">
                 <div className="mini-stat"><span><Store size={13} /> {t('branch')}</span><b>{d.branch_name}</b></div>
                 <div className="mini-stat"><span><Hourglass size={13} /> {t('daysInStock')}</span><b className={ageTone(d.days_in_stock) === 'neutral' ? undefined : `t-${ageTone(d.days_in_stock)}`}>{d.days_in_stock}</b></div>
-                {d.sale_price != null && <div className="mini-stat"><span><Tag size={13} /> {t('salePrice')}</span><b>{formatKip(d.sale_price, true)}</b></div>}
-                {d.floor_price != null && <div className="mini-stat"><span><ShieldCheck size={13} /> {t('floorPrice')}</span><b>{formatKip(d.floor_price, true)}</b></div>}
-                {cost && d.landed_cost != null && <div className="mini-stat"><span><Banknote size={13} /> {t('cost')}</span><b>{formatKip(d.landed_cost, true)}</b></div>}
+                {d.sale_price != null && <div className="mini-stat"><span><Tag size={13} /> {t('salePrice')}</span><b><Kip value={d.sale_price} /></b></div>}
+                {d.floor_price != null && <div className="mini-stat"><span><ShieldCheck size={13} /> {t('floorPrice')}</span><b><Kip value={d.floor_price} /></b></div>}
+                {cost && d.landed_cost != null && <div className="mini-stat"><span><Banknote size={13} /> {t('cost')}</span><b><Kip value={d.landed_cost} /></b></div>}
                 {d.battery_health != null && <div className="mini-stat"><span><BatteryMedium size={13} /> {t('battery')}</span><b>{d.battery_health}%</b></div>}
                 {d.grade && <div className="mini-stat"><span>{t('grade')}</span><b>{d.grade}</b></div>}
               </div>
               {d.status === 'incoming' && <IncomingNote imei={d.imei} onDone={done} />}
               {d.status === 'intake' && <IntakeForm imei={d.imei} onDone={done} />}
-              {(d.status === 'in_stock' || d.status === 'reserved') && (
+              {(d.status === 'in_stock' || d.status === 'reserved') && !held && (
                 <SellForm key={d.imei} imei={d.imei} branchId={d.branch_id} salePrice={d.sale_price ?? null} floorPrice={d.floor_price ?? null}
                   onDone={(m) => { setPrintNext(true); return done(m); }} />
               )}
-              {found.sale && ['sold', 'out_for_delivery', 'returned'].includes(d.status) && (
+              {found.sale && (['sold', 'out_for_delivery', 'returned'].includes(d.status) || held) && (
                 <SaleCard sale={found.sale} imei={d.imei} onDone={done} onWarranty={lookup}
                   autoPrint={printNext} onAutoPrinted={() => setPrintNext(false)} />
               )}
               {d.status === 'sold' && <ReturnForm key={d.imei} imei={d.imei} price={found.sale?.price ?? null} onDone={done} />}
-              <MoveForm device={d} onDone={done} />
+              {!held && <MoveForm device={d} onDone={done} />}
             </section>
           )}
         </div>

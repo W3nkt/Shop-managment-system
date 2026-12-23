@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Bluetooth, BluetoothSearching, ImageDown, Phone, Printer, ReceiptText, ShieldCheck, Sticker } from 'lucide-react';
 import { formatKip, formatThb, placeLabel, type Bill, type DeviceSale } from '@stock/shared';
-import { dateTime, fullDate, SHOP_NAME, useApp } from '../lib/app';
+import { dateTime, fullDate, SHOP_FILE, SHOP_NAME, useApp } from '../lib/app';
 import { billUrl, padBill, phoneUrl, warrantyLabel } from '../lib/bill';
 import { printElement } from '../lib/print';
 import { applePhone, billCanvas, billPicture, savePicture, touchScreen } from '../lib/billImage';
@@ -55,8 +55,8 @@ export function PrintModal({ open, onClose, sale, start = 'receipt' }: {
   const shown: PrintDoc = online ? doc : 'receipt';
   const papers = PAPERS[shown];
   const paper = papers.find((p) => p.id === picked[shown]) ?? papers[0];
-  // The saved PDF's name, e.g. Touvang_RW000004 (receipt & warranty) or Touvang_parcel000004.
-  const fileName = `${SHOP_NAME}_${shown === 'receipt' ? 'RW' : 'parcel'}${padBill(sale.bill_no)}`;
+  // The saved PDF's name, e.g. AibTubVaj_RW000004 (receipt & warranty) or AibTubVaj_parcel000004.
+  const fileName = `${SHOP_FILE}_${shown === 'receipt' ? 'RW' : 'parcel'}${padBill(sale.bill_no)}`;
 
   useLayoutEffect(() => { if (open) setDoc(start); }, [open, start]);
 
@@ -325,6 +325,10 @@ export function Receipt({ sale }: { sale: Bill }) {
       <div className="rc-total"><span>{t('total')}</span><b>{formatKip(billTotal(sale))}</b></div>
       <dl className="rc-kv">
         <dt>{t('payment')}</dt><dd>{pay}</dd>
+        {online && sale.deposit > 0 && <>
+          <dt>{t('depositPaid')}</dt><dd>{formatKip(sale.deposit)}</dd>
+          {sale.cod_amount != null && <><dt>{t('codRest')}</dt><dd className="rc-big">{formatKip(sale.cod_amount)}</dd></>}
+        </>}
         {sale.pay_currency === 'THB' && sale.paid_thb != null && <>
           <dt>{t('paidInThb')}</dt><dd className="rc-big">{formatThb(sale.paid_thb)}</dd>
           {sale.thb_rate != null && <><dt>{t('rateWord')}</dt><dd>{Number(sale.thb_rate).toFixed(2)} ₭/฿</dd></>}
@@ -345,9 +349,14 @@ export function Receipt({ sale }: { sale: Bill }) {
       {phone && phone.warranty_days > 0 && (
         <div className="rc-terms">
           <b>{t('termsTitle')}</b>
-          <ol><li>{t('term1')}</li><li>{t('term2')}</li><li>{t('term3')}</li></ol>
+          <ol><li>{t('term1')}</li><li>{t('term2')}</li><li>{t('term3')}</li><li>{t('term4')}</li><li>{t('term5')}</li></ol>
         </div>
       )}
+      {/* Signed by both on paper: the buyer got it as written, the seller sold it. */}
+      <div className="rc-sign">
+        <div><span className="rc-sign-line" />{t('signCustomer')}</div>
+        <div><span className="rc-sign-line" />{t('signSeller')}</div>
+      </div>
       <div className="rc-qr">
         <Qr value={billUrl(sale.bill_code)} size="30mm" label={t('scanToCheck')} />
         <div className="rc-small">{t('scanToCheck')}</div>

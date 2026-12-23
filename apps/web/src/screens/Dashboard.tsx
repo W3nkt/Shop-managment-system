@@ -1,20 +1,17 @@
 import { useState } from 'react';
 import {
-  Banknote, CalendarRange, ChartColumn, ChevronRight, CircleCheck, LayoutDashboard, CircleDollarSign, PackageCheck, PackageX, ReceiptText, Smartphone, Store, Table2,
-  TrendingUp, Trophy, Truck, TriangleExclamationPoint, Undo2, Wallet, Warehouse,
+  CalendarRange, ChartColumn, ChevronRight, LayoutDashboard, CircleDollarSign, PackageCheck, Smartphone, Store, Table2,
+  TrendingUp, Trophy, Truck, TriangleExclamationPoint, Warehouse,
 } from 'lucide-react';
-import { formatKip, formatThb, placeLabel, seesCost, seesMoney, type Dashboard, type DayRange, type Period, type SaleRow, type SaleState, type TextKey } from '@stock/shared';
+import { formatKip, seesCost, seesMoney, type Dashboard, type DayRange, type Period, type TextKey } from '@stock/shared';
 import { api } from '../lib/supabase';
-import { dateTime, shortDate, useApp, useLoad } from '../lib/app';
-import { CourierLogo } from '../components/CourierLogo';
-import { ColourDot, PhoneArt } from '../components/PhoneArt';
-import { GadgetIcon } from './Gadgets';
-import type { Tone } from '../lib/status';
+import { shortDate, useApp, useLoad } from '../lib/app';
+import { ColourDot } from '../components/PhoneArt';
 import { navigate } from '../lib/router';
 import { RangePicker, dayOf } from '../components/RangePicker';
 import { STEP, StepNav, pointLabel, stepRange, stepTitle } from '../components/PeriodStep';
 import { BranchCompare } from './BranchCompare';
-import { Alert, Badge, CardHead, Delta, EmptyState, PageHeader, Segmented, Skeleton, Stat } from '../components/ui';
+import { Alert, Badge, CardHead, Delta, EmptyState, Kip, PageHeader, Segmented, Skeleton, Stat } from '../components/ui';
 import { BarList, Donut, Legend, Sparkline, TrendChart, type Slice } from '../components/charts';
 
 export function DashboardScreen() {
@@ -69,7 +66,6 @@ export function DashboardScreen() {
             <BestSellersCard d={d} />
           </div>
           {d.by_branch && d.by_branch.length > 1 && <BranchesCard d={d} onMore={canCompare ? () => showView('branches') : undefined} />}
-          <SalesCard period={period} range={picked} />
         </div>
       )}
       </>}
@@ -89,8 +85,8 @@ function Kpis({ d, money, cost }: { d: Dashboard; money: boolean; cost: boolean 
   ].filter(Boolean).join(' · ');
   const series = d.daily_profit.length > 2;
   const revenue = (
-    <Stat icon={TrendingUp} tone="accent" label={t('revenue')} value={formatKip(d.revenue ?? 0, true)}
-      foot={d.gadget_revenue ? `${t('gadgetsShort')} ${formatKip(d.gadget_revenue, true)}` : undefined}>
+    <Stat icon={TrendingUp} tone="accent" label={t('revenue')} value={<Kip value={d.revenue ?? 0} />}
+      foot={d.gadget_revenue ? `${t('gadgetsShort')} ${formatKip(d.gadget_revenue)}` : undefined}>
       {series && <Sparkline values={d.daily_profit.map((x) => x.revenue ?? 0)} />}
     </Stat>
   );
@@ -107,10 +103,11 @@ function Kpis({ d, money, cost }: { d: Dashboard; money: boolean; cost: boolean 
     return (
       <div className="stats kpis">
         {revenue}
-        <Stat icon={CircleDollarSign} tone="success" label={t('profit')} value={formatKip(d.gross_profit ?? 0, true)}
+        <Stat icon={CircleDollarSign} tone="success" label={t('profit')} value={<Kip value={d.gross_profit ?? 0} />}
           foot={<>
             {d.margin_pct != null && <span>{t('margin')} {d.margin_pct}%</span>}
-            {d.fx_gain ? <span title={t('fxGainHint')}>· {t('fxGain')} + {formatKip(d.fx_gain, true)}</span> : null}
+            {d.fx_gain ? <span title={t('fxGainHint')}>· {t('fxGain')} + {formatKip(d.fx_gain)}</span> : null}
+            {d.return_fees ? <span>· {t('returnFees')} + {formatKip(d.return_fees)}</span> : null}
             <Delta now={d.gross_profit ?? 0} before={d.prev_gross_profit} label={t('vsPrevious')} />
           </>} />
         {sold}
@@ -177,8 +174,8 @@ function RevenueSplit({ m, slices, withDelta }: { m: Dashboard; slices: Slice[];
   const revenue = m.revenue ?? 0;
   return (
     <div className="donut-row split">
-      <Donut slices={slices} size={176} className="money" format={(v) => formatKip(v, true)}
-        center={{ value: formatKip(revenue, true), label: t('revenue') }} />
+      <Donut slices={slices} size={176} className="money" format={(v) => formatKip(v)}
+        center={{ value: formatKip(revenue), label: t('revenue') }} />
       <div className="split-side">
         <Legend slices={slices} format={(v) => formatKip(v)} />
         <div className="split-total">
@@ -243,12 +240,12 @@ function TrendCard({ d, period, show }: { d: Dashboard; period: Period; show: 'p
         <div className="row wrap" style={{ gap: 32, alignItems: 'flex-start' }}>
           <div className="col gap-xs">
             {both && <span className="label">{t('revenue')}</span>}
-            <span className="hero-number">{show === 'units' ? m.units_sold : formatKip(m.revenue ?? 0)}</span>
+            <span className="hero-number">{show === 'units' ? m.units_sold : <Kip value={m.revenue ?? 0} />}</span>
           </div>
           {both && (
             <div className="col gap-xs">
               <span className="label">{t('profit')}</span>
-              <span className="hero-number">{formatKip(m.gross_profit ?? 0)}</span>
+              <span className="hero-number"><Kip value={m.gross_profit ?? 0} /></span>
               <Delta now={m.gross_profit ?? 0} before={m.prev_gross_profit} label={t('vsPrevious')} />
             </div>
           )}
@@ -373,7 +370,7 @@ function BranchesCard({ d, onMore }: { d: Dashboard; onMore?: () => void }) {
   const [metric, setMetric] = useState<Metric>('gross_profit');
   const [view, setView] = useState<'chart' | 'table'>('chart');
   const rows = [...(d.by_branch ?? [])].sort((a, b) => b[metric] - a[metric]);
-  const show = (v: number) => (metric === 'gross_profit' ? formatKip(v, true) : String(v));
+  const show = (v: number) => (metric === 'gross_profit' ? formatKip(v) : String(v));
   return (
     <section className="card">
       <CardHead icon={Store} tone="violet" title={t('byBranch')}
@@ -386,7 +383,7 @@ function BranchesCard({ d, onMore }: { d: Dashboard; onMore?: () => void }) {
         } />
       {view === 'chart' ? (
         <>
-          <div className="chips" role="radiogroup" aria-label={t('byBranch')}>
+          <div className="chips wrap" role="radiogroup" aria-label={t('byBranch')}>
             {([['gross_profit', t('grossProfit')], ['units_sold', t('soldTile')], ['ready', t('readyToSell')], ['waiting_cod', t('waitingCod')]] as [Metric, string][]).map(([k, label]) => (
               <button key={k} type="button" role="radio" aria-checked={metric === k} className={metric === k ? 'chip on' : 'chip'} onClick={() => setMetric(k)}>{label}</button>
             ))}
@@ -411,7 +408,7 @@ function BranchesCard({ d, onMore }: { d: Dashboard; onMore?: () => void }) {
                   <td>{b.branch_name}</td>
                   <td className="r">{b.ready}</td>
                   <td className="r">{b.units_sold}</td>
-                  <td className="r">{formatKip(b.gross_profit, true)}</td>
+                  <td className="r">{formatKip(b.gross_profit)}</td>
                   <td className={b.waiting_cod ? 'r t-warn' : 'r'}>{b.waiting_cod}</td>
                 </tr>
               ))}
@@ -420,93 +417,5 @@ function BranchesCard({ d, onMore }: { d: Dashboard; onMore?: () => void }) {
         </div>
       )}
     </section>
-  );
-}
-
-const STATE: Record<SaleState, { tone: Tone; icon: typeof CircleCheck; label: 'st_sold' | 'delivering' | 'waitingCod' | 'st_returned' | 'deliveryFailedShort' }> = {
-  sold: { tone: 'success', icon: CircleCheck, label: 'st_sold' },
-  delivering: { tone: 'violet', icon: Truck, label: 'delivering' },
-  waiting_cod: { tone: 'warn', icon: Wallet, label: 'waitingCod' },
-  returned: { tone: 'danger', icon: Undo2, label: 'st_returned' },
-  failed: { tone: 'danger', icon: PackageX, label: 'deliveryFailedShort' },
-};
-
-type SalesFilter = 'all' | 'store' | 'online' | 'out';
-
-// Every sale of the period, newest first. Returned and failed sales stay in the
-// list, crossed out: they are not in revenue or profit.
-function SalesCard({ period, range }: { period: Period; range: DayRange | null }) {
-  const { t, me, branch, lang } = useApp();
-  const { data, error } = useLoad(() => api.sales(period, branch, range), [period, branch, range?.from, range?.to]);
-  const [filter, setFilter] = useState<SalesFilter>('all');
-  const sales = data?.sales ?? [];
-  const out = (s: SaleRow) => s.state === 'returned' || s.state === 'failed';
-  const online = (s: SaleRow) => s.channel !== 'walk_in';
-  const match: Record<SalesFilter, (s: SaleRow) => boolean> = { all: () => true, store: (s) => !online(s), online, out };
-  const shown = sales.filter(match[filter]);
-  const showBranch = !branch && me.branches.length > 1;
-  const pay = (s: SaleRow) => (s.payment_type === 'cod' ? t('payCod') : s.payment_type === 'transfer' ? t('bankTransfer') : t('cash'));
-  const filters: [SalesFilter, string][] = [['all', t('allStatuses')], ['store', t('inStore')], ['online', t('online')], ['out', t('st_returned')]];
-  return (
-    <section className="card">
-      <CardHead icon={ReceiptText} title={t('salesLog')} subtitle={t('salesLogHint')} actions={<Badge>{sales.length}</Badge>} />
-      {error && <Alert>{error}</Alert>}
-      <div className="chips" role="radiogroup" aria-label={t('salesLog')}>
-        {filters.map(([k, label]) => (
-          <button key={k} type="button" role="radio" aria-checked={filter === k} className={filter === k ? 'chip on' : 'chip'} onClick={() => setFilter(k)}>
-            {label} <span className="chip-count">{sales.filter(match[k]).length}</span>
-          </button>
-        ))}
-      </div>
-      {!data && !error ? <Skeleton rows={3} height={56} /> : shown.length === 0 ? (
-        <EmptyState icon={ReceiptText} title={t('noSalesYet')} />
-      ) : (
-        <ul className="list sales-list">
-          {shown.map((s) => {
-            const st = STATE[s.state];
-            return (
-              <li key={`${s.kind ?? 'phone'}-${s.order_item_id}`}>
-                <a className={out(s) ? 'sale-row is-out' : 'sale-row'} href={s.imei ? `#/scan/${s.imei}` : `#/w/${s.bill_code}`}>
-                  <SaleArt s={s} />
-                  <span className="grow col" style={{ minWidth: 0 }}>
-                    <b className="ellipsis">{s.product_name}{s.kind !== 'gadgets' && s.gadget_qty ? <span className="muted"> + {s.gadget_qty} {t('gadgetsShort')}</span> : null}</b>
-                    <span className="small muted ellipsis">
-                      {dateTime(s.created_at, lang)} · {online(s) ? t('online') : t('inStore')} · {pay(s)}{showBranch ? ` · ${s.branch_name}` : ''}
-                    </span>
-                    {s.seller && <span className="small muted ellipsis">{t('soldBy')}: <b>{s.seller}</b></span>}
-                    {s.province && !out(s) && (
-                      <span className="small muted sale-courier">
-                        <CourierLogo name={s.courier} size={18} />
-                        <span className="ellipsis">{s.courier} → {placeLabel(s.province, s.district, lang)}</span>
-                      </span>
-                    )}
-                    {out(s) && (
-                      <span className="small t-warn ellipsis">
-                        {t('notCounted')}{s.refunded_at ? ` · ${shortDate(s.refunded_at, lang)}` : ''}{s.return_reason ? ` · ${s.return_reason}` : ''}
-                      </span>
-                    )}
-                  </span>
-                  <span className="col sale-amount">
-                    <b className={out(s) ? 'tnum struck' : 'tnum'}>{formatKip(s.price + (s.kind !== 'gadgets' ? s.gadget_total ?? 0 : 0), true)}</b>
-                    {s.pay_currency === 'THB' && s.paid_thb != null && <span className="small accent tnum">{formatThb(s.paid_thb)}</span>}
-                    <Badge tone={st.tone} icon={st.icon}>{t(st.label)}</Badge>
-                  </span>
-                </a>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-/** What was sold, at a glance: the phone in its finish, or the gadget's kind. */
-function SaleArt({ s }: { s: SaleRow }) {
-  if (s.kind === 'gadgets') return <GadgetIcon category={s.category ?? 'other'} size={40} />;
-  return (
-    <span className="sale-art" aria-hidden="true">
-      <PhoneArt model={s.model ?? s.product_name} colour={s.colour ?? s.product_name} size={34} />
-    </span>
   );
 }

@@ -7,7 +7,7 @@ import { uploadPhoto, usePhotoUrl, type PhotoBucket } from '../lib/photos';
 import { Modal, toast } from './ui';
 
 /** Opens the camera or the photo library (the phone asks which). */
-function PickPhoto({ busy, onPick, className, label, children }: {
+export function PickPhoto({ busy, onPick, className, label, children }: {
   busy: boolean; onPick: (f: File) => void; className: string; label: string; children?: ReactNode;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -40,6 +40,20 @@ export function Photo({ bucket, path, alt, className = '' }: { bucket: PhotoBuck
   );
 }
 
+/** Put a photo on a gadget; the old one is deleted once the new one is on. */
+export async function attachGadgetPhoto(gadgetId: string, file: File): Promise<string> {
+  let path: string | null = null;
+  try {
+    path = await uploadPhoto('gadget-photos', gadgetId, '', file);
+    const { old } = await api.setGadgetPhoto(gadgetId, path);
+    if (old && old !== path) void supabase.storage.from('gadget-photos').remove([old]);
+    return path;
+  } catch (x) {
+    if (path) void supabase.storage.from('gadget-photos').remove([path]); // uploaded but not kept
+    throw x;
+  }
+}
+
 /** Admins: take or choose the gadget's photo. The old one is deleted once the new one is on. */
 export function GadgetPhotoButton({ gadgetId, hasPhoto, onChanged, small = false }: {
   gadgetId: string; hasPhoto: boolean; onChanged: (path: string) => void; small?: boolean;
@@ -48,15 +62,10 @@ export function GadgetPhotoButton({ gadgetId, hasPhoto, onChanged, small = false
   const [busy, setBusy] = useState(false);
   const pick = async (file: File) => {
     setBusy(true);
-    let path: string | null = null;
     try {
-      path = await uploadPhoto('gadget-photos', gadgetId, '', file);
-      const { old } = await api.setGadgetPhoto(gadgetId, path);
-      if (old && old !== path) void supabase.storage.from('gadget-photos').remove([old]);
-      onChanged(path);
+      onChanged(await attachGadgetPhoto(gadgetId, file));
       toast(t('photoSaved'));
     } catch (x) {
-      if (path) void supabase.storage.from('gadget-photos').remove([path]); // uploaded but not kept
       toast((x as Error).message, 'danger');
     } finally { setBusy(false); }
   };

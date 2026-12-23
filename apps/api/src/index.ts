@@ -195,10 +195,14 @@ app.get('/devices/:imei', async (c) => {
 });
 
 // A buyer brought the phone back: the sale leaves revenue, its records stay.
+// fee_pct: 0 (the phone has a problem: all the money back) or 15, 20 or 30 (nothing
+// wrong with it: the shop keeps that share of the price).
 app.post('/devices/:imei/return', async (c) => {
-  const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: undefined }));
+  const { reason, fee_pct } = await c.req.json<{ reason?: string; fee_pct?: number }>().catch(() => ({ reason: undefined, fee_pct: undefined }));
   if (!reason?.trim()) return c.json(bad('write why the phone came back').body, 400);
-  const r = await rpc(c.var.db, 'return_sold', { p_imei: c.req.param('imei'), p_reason: reason.trim() });
+  const pct = Number(fee_pct ?? 0);
+  if (![0, 15, 20, 30].includes(pct)) return c.json(bad('the shop keeps 15, 20 or 30%').body, 400);
+  const r = await rpc(c.var.db, 'return_sold', { p_imei: c.req.param('imei'), p_reason: reason.trim(), p_fee_pct: pct });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json({ return_id: r.data });
 });
@@ -242,6 +246,49 @@ app.post('/purchases', async (c) => {
   return c.json(r.data);
 });
 
+// The owner: phones and gadgets of one invoice, on one page. Gadgets may set their
+// selling and lowest price (kip) as they come in.
+app.post('/stock/receive', async (c) => {
+  const b = await c.req.json<Record<string, unknown>>();
+  if (b.currency !== 'LAK' && b.currency !== 'THB') return c.json(bad('the currency is LAK or THB').body, 400);
+  const fx = b.currency === 'LAK' ? 1 : Number(b.fx_to_kip);
+  if (!(fx > 0)) return c.json(bad('write the exchange rate').body, 400);
+  const phones = Array.isArray(b.lines) ? (b.lines as { product_id?: unknown; unit_price?: unknown; imeis?: unknown }[]) : [];
+  const gadgets = Array.isArray(b.gadgets) ? (b.gadgets as Record<string, unknown>[]) : [];
+  if (!phones.length && !gadgets.length) return c.json(bad('add phones or gadgets').body, 400);
+  if (phones.length > 100 || gadgets.length > 200) return c.json(bad('receive fewer at a time').body, 400);
+  for (const l of phones) {
+    if (!UUID.test(String(l?.product_id)) || !Array.isArray(l.imeis) || !l.imeis.length) return c.json(bad('each phone line needs its IMEIs').body, 400);
+    const badImei = (l.imeis as unknown[]).map(String).find((i) => !isValidImei(i));
+    if (badImei) return c.json(bad(`IMEI ${badImei} is not valid`).body, 400);
+    if (!(Number(l.unit_price) >= 0)) return c.json(bad('write the buying price').body, 400);
+  }
+  if (phones.length && (!UUID.test(String(b.supplier_id)) || !text(b.invoice_no))) {
+    return c.json(bad('phones need the supplier and the invoice number').body, 400);
+  }
+  for (const l of gadgets) {
+    if (!UUID.test(String(l?.gadget_id))) return c.json(bad('pick the gadget on each line').body, 400);
+    if (!(Number.isInteger(Number(l.qty)) && Number(l.qty) > 0)) return c.json(bad('the quantity is 1 or more').body, 400);
+    if (!(Number.isFinite(Number(l.unit_price)) && Number(l.unit_price) >= 0)) return c.json(bad('write the buying price').body, 400);
+  }
+  const supplier = text(b.supplier_id);
+  if (supplier && !UUID.test(supplier)) return c.json(bad('supplier not found').body, 400);
+  const r = await rpc(c.var.db, 'receive_stock', {
+    p: {
+      branch_id: text(b.branch_id) || null, supplier_id: supplier || null, invoice_no: text(b.invoice_no) || null,
+      purchased_on: day(text(b.purchased_on)) ?? undefined, currency: b.currency, fx_to_kip: fx, shipping_cost: 0, sealed: b.sealed === true,
+      lines: phones.map((l) => ({ product_id: l.product_id, unit_price: Number(l.unit_price), imeis: (l.imeis as unknown[]).map((i) => normalizeImei(String(i))) })),
+      gadgets: gadgets.map((l) => ({
+        gadget_id: l.gadget_id, qty: Number(l.qty), unit_price: Number(l.unit_price),
+        ...('sale_price' in l ? { sale_price: money(l.sale_price) } : {}),
+        ...('floor_price' in l ? { floor_price: money(l.floor_price) } : {}),
+      })),
+    },
+  });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
+});
+
 // Stock the owner sent that the branch has not confirmed yet (admins).
 app.get('/incoming', async (c) => {
   const r = await rpc(c.var.db, 'incoming_stock', { p_branch: c.req.query('branch') || null });
@@ -275,6 +322,15 @@ function payIn(b: { currency?: unknown; thb_rate?: unknown }): { currency: 'LAK'
   const rate = Number(b.thb_rate);
   if (!(rate > 0 && rate < 5000)) return 'the baht rate is missing: reload the page';
   return { currency, thb_rate: Math.round(rate * 100) / 100 };
+}
+
+// An online order: a deposit paid first, the courier collects the rest (COD only),
+// and whether it is reserved (kept in the shop until it is sent).
+function depositOf(b: { deposit?: unknown; hold?: unknown; payment?: unknown }): { deposit: number; hold: boolean } | string {
+  const deposit = b.deposit === undefined || b.deposit === null || b.deposit === '' ? 0 : Number(b.deposit);
+  if (!(Number.isFinite(deposit) && deposit >= 0)) return 'the deposit is not valid';
+  if (deposit > 0 && b.payment !== 'cod') return 'a deposit goes with COD: the courier collects the rest';
+  return { deposit: Math.round(deposit), hold: b.hold === true };
 }
 
 // Warranty in days, chosen at the sale (0 = none). Missing: the shop's default.
@@ -336,12 +392,14 @@ app.post('/deliveries', async (c) => {
   const b = await c.req.json<{
     imei: string; price: number; discount?: number; payment: string; warranty_days?: number; courier_id: string; courier_fee?: number;
     tracking_no?: string; courier_branch?: string; customer?: { name?: string; phone?: string; province?: string; district?: string };
-    gadgets?: unknown; currency?: string; thb_rate?: number;
+    gadgets?: unknown; currency?: string; thb_rate?: number; deposit?: number; hold?: boolean;
   }>();
   if (!isValidImei(b.imei)) return c.json(bad('IMEI is not valid').body, 400);
   const pay = payIn(b);
   if (typeof pay === 'string') return c.json(bad(pay).body, 400);
   if (pay.currency === 'THB' && b.payment === 'cod') return c.json(bad('COD is paid in kip').body, 400);
+  const dep = depositOf(b);
+  if (typeof dep === 'string') return c.json(bad(dep).body, 400);
   const gadgets = gadgetLines(b.gadgets);
   if (typeof gadgets === 'string') return c.json(bad(gadgets).body, 400);
   if (b.payment !== 'transfer' && b.payment !== 'cod') return c.json(bad('online payment is bank transfer or COD').body, 400);
@@ -359,11 +417,20 @@ app.post('/deliveries', async (c) => {
     p: {
       imei: b.imei, price: kip(b.price), discount: kip(b.discount), payment: b.payment, warranty_days: days, courier_id: b.courier_id,
       courier_fee: kip(b.courier_fee), tracking_no: text(b.tracking_no) || null, courier_branch: text(b.courier_branch),
-      customer: { name: text(b.customer?.name) || null, phone, province: province.lo, district: district.lo }, gadgets, ...pay,
+      customer: { name: text(b.customer?.name) || null, phone, province: province.lo, district: district.lo }, gadgets, ...pay, ...dep,
     },
   });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json({ delivery_id: r.data });
+});
+
+// A reserved order is sent: the parcel and the phone go out for delivery.
+app.post('/deliveries/:id/ship', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json({ error: 'delivery not found' }, 404);
+  const b = await c.req.json<{ tracking_no?: string }>().catch(() => ({} as { tracking_no?: string }));
+  const r = await rpc(c.var.db, 'ship_reserved', { p_delivery_id: c.req.param('id'), p_tracking_no: text(b.tracking_no) || null });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json({ ok: true });
 });
 
 app.post('/deliveries/:id/received', async (c) => {
@@ -559,12 +626,13 @@ app.post('/gadgets/receive', async (c) => {
 // A count: the branch really has qty (damaged, lost, used for display…).
 app.post('/gadgets/:id/count', async (c) => {
   if (!UUID.test(c.req.param('id'))) return c.json({ error: 'gadget not found' }, 404);
-  const b = await c.req.json<{ branch_id?: string | null; qty?: number; note?: string }>();
+  const b = await c.req.json<{ branch_id?: string | null; qty?: number; note?: string; keep_value?: boolean }>();
   const qty = Number(b.qty);
   if (!(Number.isInteger(qty) && qty >= 0)) return c.json(bad('the count is 0 or more').body, 400);
   if (!text(b.note)) return c.json(bad('write why the count changes').body, 400);
+  // keep_value: broken ones, the money stays in the stock (each one left costs more).
   const r = await rpc(c.var.db, 'count_gadget', {
-    p_gadget: c.req.param('id'), p_branch: text(b.branch_id) || null, p_qty: qty, p_note: text(b.note),
+    p_gadget: c.req.param('id'), p_branch: text(b.branch_id) || null, p_qty: qty, p_note: text(b.note), p_keep_value: b.keep_value === true,
   });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json({ ok: true });
@@ -581,6 +649,35 @@ app.post('/gadgets/:id/transfer', async (c) => {
   });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json({ ok: true });
+});
+
+// Move to branch: phones (IMEIs) and gadgets (quantities) together, with what moving
+// them cost (kip), added to their cost.
+app.post('/transfers', async (c) => {
+  const b = await c.req.json<{ from_branch?: string; to_branch?: string; imeis?: unknown; gadgets?: unknown; fee?: number; note?: string }>();
+  if (!UUID.test(String(b.to_branch))) return c.json(bad('choose the branch they go to').body, 400);
+  const from = text(b.from_branch);
+  if (from && !UUID.test(from)) return c.json(bad('choose the branch they leave').body, 400);
+  const imeis = Array.isArray(b.imeis) ? b.imeis.map((i) => normalizeImei(String(i))) : [];
+  const badImei = imeis.find((i) => !isValidImei(i));
+  if (badImei) return c.json(bad(`IMEI ${badImei} is not valid`).body, 400);
+  const gadgets = Array.isArray(b.gadgets) ? (b.gadgets as Record<string, unknown>[]) : [];
+  if (imeis.length + gadgets.length === 0) return c.json(bad('scan what goes').body, 400);
+  if (imeis.length > 500 || gadgets.length > 200) return c.json(bad('move fewer at a time').body, 400);
+  for (const g of gadgets) {
+    if (!UUID.test(String(g?.gadget_id))) return c.json(bad('the gadget list is not valid').body, 400);
+    if (!(Number.isInteger(Number(g.qty)) && Number(g.qty) > 0 && Number(g.qty) <= 9999)) return c.json(bad('the quantity is 1 or more').body, 400);
+  }
+  const fee = Number(b.fee ?? 0);
+  if (!(Number.isFinite(fee) && fee >= 0)) return c.json(bad('the fee is not valid').body, 400);
+  const r = await rpc(c.var.db, 'transfer_stock', {
+    p: {
+      from_branch: from || null, to_branch: b.to_branch, imeis, fee: Math.round(fee), note: text(b.note) || null,
+      gadgets: gadgets.map((g) => ({ gadget_id: String(g.gadget_id), qty: Number(g.qty) })),
+    },
+  });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
 });
 
 // Gadgets alone at the counter, paid cash or by bank transfer. Returns the bill to print.
@@ -610,12 +707,14 @@ app.post('/gadget-deliveries', async (c) => {
   const b = await c.req.json<{
     branch_id?: string; payment?: string; lines?: unknown; courier_id?: string; courier_fee?: number; tracking_no?: string;
     courier_branch?: string; customer?: { name?: string; phone?: string; province?: string; district?: string };
-    currency?: string; thb_rate?: number;
+    currency?: string; thb_rate?: number; deposit?: number; hold?: boolean;
   }>();
   if (b.payment !== 'transfer' && b.payment !== 'cod') return c.json(bad('online payment is bank transfer or COD').body, 400);
   const pay = payIn(b);
   if (typeof pay === 'string') return c.json(bad(pay).body, 400);
   if (pay.currency === 'THB' && b.payment === 'cod') return c.json(bad('COD is paid in kip').body, 400);
+  const dep = depositOf(b);
+  if (typeof dep === 'string') return c.json(bad(dep).body, 400);
   const lines = gadgetLines(b.lines);
   if (typeof lines === 'string') return c.json(bad(lines).body, 400);
   if (!lines.length) return c.json(bad('add at least one gadget').body, 400);
@@ -630,7 +729,7 @@ app.post('/gadget-deliveries', async (c) => {
     p: {
       branch_id: text(b.branch_id) || null, payment: b.payment, lines, courier_id: b.courier_id, courier_fee: kip(b.courier_fee),
       tracking_no: text(b.tracking_no) || null, courier_branch: text(b.courier_branch),
-      customer: { name: text(b.customer?.name) || null, phone, province: province.lo, district: district.lo }, ...pay,
+      customer: { name: text(b.customer?.name) || null, phone, province: province.lo, district: district.lo }, ...pay, ...dep,
     },
   });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }

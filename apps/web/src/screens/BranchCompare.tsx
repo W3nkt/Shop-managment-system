@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ChartColumn, ChartPie, ChevronDown, Table2, Trophy, Warehouse } from 'lucide-react';
 import { formatKip, type BranchCompareRow, type DayRange, type Period, type TextKey } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { shortDate, useApp, useLoad } from '../lib/app';
 import { navigate } from '../lib/router';
-import { Alert, CardHead, Delta, EmptyState, Segmented, Skeleton } from '../components/ui';
+import { Alert, CardHead, Delta, EmptyState, Kip, Segmented, Skeleton } from '../components/ui';
 import { BarList, MultiLineChart, SegmentBar, Sparkline } from '../components/charts';
 import { STEP, StepNav, pointLabel, stepRange, stepTitle } from '../components/PeriodStep';
 
@@ -14,7 +14,7 @@ import { STEP, StepNav, pointLabel, stepRange, stepTitle } from '../components/P
 type Metric = 'revenue' | 'profit' | 'units';
 type Row = BranchCompareRow;
 const COLORS = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)', 'var(--series-4)', 'var(--series-5)'];
-const kip = (v: number) => formatKip(v, true);
+const kip = (v: number) => formatKip(v);
 const of = (b: Row, m: Metric) => (m === 'revenue' ? b.revenue : m === 'profit' ? b.profit : b.units);
 const ofDay = (p: Row['series'][number], m: Metric) => (m === 'revenue' ? p.revenue : m === 'profit' ? p.profit : p.units);
 const prevOf = (b: Row, m: Metric) => (m === 'revenue' ? b.prev_revenue : m === 'profit' ? b.prev_profit : b.prev_units);
@@ -70,7 +70,7 @@ export function BranchCompare({ period, range }: { period: Period; range: DayRan
         </>
       ) : (
         <div className="stack" style={{ opacity: loading ? 0.6 : 1, transition: 'opacity .2s' }}>
-          <Cards rows={rows} metric={metric} color={color} label={metricLabel(metric)} fmt={(v) => fmt(metric, v)} />
+          <Cards rows={rows} metric={metric} color={color} label={metricLabel(metric)} />
           <div className="cmp-row">
             <TrendByBranch rows={rows} metric={metric} color={color} monthly={data.monthly}
               label={metricLabel(metric)} fmt={(v) => fmt(metric, v)} />
@@ -88,15 +88,15 @@ export function BranchCompare({ period, range }: { period: Period; range: DayRan
 }
 
 /** A card a branch, best first by the picked number, with the rest under it. */
-function Cards({ rows, metric, color, label, fmt }: {
-  rows: Row[]; metric: Metric; color: (id: string) => string; label: string; fmt: (v: number) => string;
+function Cards({ rows, metric, color, label }: {
+  rows: Row[]; metric: Metric; color: (id: string) => string; label: string;
 }) {
   const { t } = useApp();
   const total = rows.reduce((a, b) => a + Math.max(0, of(b, metric)), 0);
   const ranked = [...rows].sort((a, b) => of(b, metric) - of(a, metric) || a.branch_name.localeCompare(b.branch_name));
-  const others: { key: Metric | 'margin' | 'gadgets'; label: string; value: (b: Row) => string }[] = ([
-    { key: 'revenue', label: t('revenue'), value: (b: Row) => kip(b.revenue) },
-    { key: 'profit', label: t('profit'), value: (b: Row) => kip(b.profit) },
+  const others: { key: Metric | 'margin' | 'gadgets'; label: string; value: (b: Row) => ReactNode }[] = ([
+    { key: 'revenue', label: t('revenue'), value: (b: Row) => <Kip value={b.revenue} /> },
+    { key: 'profit', label: t('profit'), value: (b: Row) => <Kip value={b.profit} /> },
     { key: 'margin', label: t('margin'), value: (b: Row) => { const m = margin(b); return m == null ? '—' : `${m.toFixed(1)}%`; } },
     { key: 'units', label: t('phoneCount'), value: (b: Row) => String(b.units) },
     { key: 'gadgets', label: t('gadgetsTab'), value: (b: Row) => String(b.gadgets) },
@@ -116,7 +116,7 @@ function Cards({ rows, metric, color, label, fmt }: {
             <div className="cmp-card-main">
               <div className="col">
                 <span className="label">{label}</span>
-                <span className="hero-number tnum">{fmt(of(b, metric))}</span>
+                <span className="hero-number tnum">{metric === 'units' ? of(b, metric) : <Kip value={of(b, metric)} />}</span>
                 <Delta now={of(b, metric)} before={prevOf(b, metric)} label={t('vsPrevious')} />
               </div>
               <div className="cmp-spark"><Sparkline values={b.series.map((p) => ofDay(p, metric))} color={color(b.branch_id)} /></div>
@@ -151,7 +151,7 @@ function TrendByBranch({ rows, metric, color, monthly, label, fmt }: {
         ) : undefined} className="wraps" />
       {empty ? <EmptyState icon={ChartColumn} title={t('noSalesYet')} />
         : lines ? (
-          <MultiLineChart points={days.map((p) => pointLabel(p.day, lang))} height={260} format={fmt} ariaLabel={label}
+          <MultiLineChart points={days.map((p) => pointLabel(p.day, lang))} height={260} format={(v) => (metric === 'units' ? String(v) : formatKip(v, true))} ariaLabel={label}
             series={rows.map((b) => ({ key: b.branch_id, label: b.branch_name, color: color(b.branch_id), values: b.series.map((p) => ofDay(p, metric)) }))} />
         ) : (
           <BarList ariaLabel={label} rows={[...rows].sort((a, b) => of(b, metric) - of(a, metric)).map((b) => ({
@@ -369,7 +369,7 @@ function StockBalance({ rows, color }: { rows: Row[]; color: (id: string) => str
               </div>
               <div className="row small">
                 <span className={b.old_stock ? 'cmp-worst grow' : 'muted grow'}>{t('oldN').replace('{n}', String(b.old_stock))}</span>
-                {much && <button type="button" className="link-btn" onClick={() => navigate('scan')}>{t('movePhones')}</button>}
+                {much && <button type="button" className="link-btn" onClick={() => navigate('stock', 'move')}>{t('movePhones')}</button>}
               </div>
             </div>
           );

@@ -1,8 +1,8 @@
 import {
-  cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode,
+  cloneElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode,
 } from 'react';
 import { ArrowLeft, Check, CircleCheck, CircleExclamationPoint, Copy, Info, TrendingDown, TrendingUp, X, type LucideIcon } from 'lucide-react';
-import type { DeviceStatus } from '@stock/shared';
+import { formatKip, type DeviceStatus } from '@stock/shared';
 import { useApp } from '../lib/app';
 import { STATUS_META, type Tone } from '../lib/status';
 
@@ -149,6 +149,55 @@ export function Stat({ icon: Icon, label, value, tone = 'neutral', foot, childre
     <button type="button" className={`stat is-button${active ? ' is-active' : ''}`} data-tone={tone} onClick={onClick} aria-pressed={active}>{body}</button>
   ) : (
     <div className="stat" data-tone={tone}>{body}</div>
+  );
+}
+
+/** True while the screen matches a media query, e.g. a phone: (max-width: 640px). */
+export function useMedia(query: string) {
+  const [match, setMatch] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setMatch(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, [query]);
+  return match;
+}
+
+/** A phone held upright: short amounts (₭ 11.5M) where a row has little room. */
+export const usePhone = () => useMedia('(max-width: 640px)');
+
+/**
+ * An amount in kip that fits its box: in full where there is room (₭ 37,062,487),
+ * short where there is not (₭ 37.1M), as on a phone or a narrow tile. The full
+ * figure is measured off-screen, so it switches back as soon as it fits again.
+ */
+export function Kip({ value }: { value: number }) {
+  const full = formatKip(value);
+  const short = formatKip(value, true);
+  const probe = useRef<HTMLSpanElement>(null);
+  const [fits, setFits] = useState(true);
+  useLayoutEffect(() => {
+    const p = probe.current;
+    const box = p?.parentElement?.parentElement;
+    if (!p || !box) return;
+    const check = () => {
+      const cs = getComputedStyle(box);
+      const room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      setFits(p.offsetWidth <= room + 0.5);
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(box);
+    ro.observe(p);
+    return () => ro.disconnect();
+  }, [full]);
+  if (full === short) return <span className="kip">{full}</span>;
+  return (
+    <span className="kip" title={fits ? undefined : full}>
+      {fits ? full : short}
+      <span ref={probe} className="kip-probe" aria-hidden="true">{full}</span>
+    </span>
   );
 }
 

@@ -160,7 +160,7 @@ select mark_received_by_buyer(:'delivery_id');
 select pg_temp.check((select status from deliveries where id = :'delivery_id') = 'received_by_buyer', 'received by buyer waits for COD');
 select pg_temp.check((dashboard('today') -> 'counts' ->> 'waiting_cod')::int = 1, 'dashboard counts 1 waiting COD');
 reset role;
-update deliveries set received_by_buyer_at = now() - interval '25 hours' where id = :'delivery_id';
+update deliveries set received_by_buyer_at = now() - interval '49 hours' where id = :'delivery_id';
 set role service_role;
 select pg_temp.check(jsonb_array_length(late_cod_push()) = 0, 'late, but no browser has notifications on yet');
 reset role; set role authenticated;

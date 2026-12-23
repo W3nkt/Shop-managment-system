@@ -128,7 +128,9 @@ export function timeOf(iso: string) {
 }
 
 /** The shop's name, printed on bills and parcel labels. */
-export const SHOP_NAME = 'Touvang';
+export const SHOP_NAME = 'ຮ້ານ Aib Tub Vaj Mobile';
+/** The same, for file names (saved bills and labels). */
+export const SHOP_FILE = 'AibTubVaj';
 
 /** Date and time like "18 Dec 2026, 14:05" (Lao: "18 ທ.ວ. 2026, 14:05"), in the shop's time zone. */
 export function dateTime(iso: string, lang: Lang) {

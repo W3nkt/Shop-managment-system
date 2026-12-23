@@ -2,7 +2,7 @@
 // will import the same file, so both speak to the backend the same way.
 import type {
   ActivityArea, ActivityPage, Availability, PriceRules, Bill, Branch, BranchCompare, DayRange, BranchDetail, Person, Role, CodParcel, Courier, Dashboard, Device, DeviceSale, Gadget, GadgetMove,
-  GadgetReceipt, GadgetSale, GadgetOnlineSale, ParcelPhoto, ParcelPhotoKind, ThbQuote, Me, NewGadget, NewProduct, NewPurchase, OnlineSale, OpenClaim, Period, Product, SaleRow, StoreSale,
+  GadgetReceipt, StockReceipt, StockTransfer, GadgetSale, GadgetOnlineSale, ParcelPhoto, ParcelPhotoKind, ThbQuote, Me, NewGadget, NewProduct, NewPurchase, OnlineSale, OpenClaim, Period, Product, SaleRow, StoreSale,
   Supplier, WarrantyCheck, IncomingStock,
 } from './types';
 import type { DeviceStatus } from './statuses';
@@ -60,7 +60,9 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     /** Online: sent by courier; counts as sold when the buyer receives it. */
     sellOnline: (data: OnlineSale) => post<{ delivery_id: string }>('/deliveries', data),
     /** A buyer brought a sold phone back: its sale leaves revenue, the records stay. */
-    returnSale: (imei: string, reason: string) => post<{ return_id: string | null }>(`/devices/${imei}/return`, { reason }),
+    /** feePct: 0 (a problem: all back) or 15, 20, 30 (nothing wrong: the shop keeps that share). */
+    returnSale: (imei: string, reason: string, feePct = 0) =>
+      post<{ return_id: string | null }>(`/devices/${imei}/return`, { reason, fee_pct: feePct }),
     sales: (period: Period, branch?: string | null, range?: DayRange | null) =>
       call<{ sales: SaleRow[] }>(`/sales${qs({ period, branch, from: range?.from, to: range?.to })}`),
     /** The margin over cost that makes a phone's lowest price (admins read it, the super admin sets it). */
@@ -81,6 +83,10 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     openClaims: (branch?: string | null) => call<{ claims: OpenClaim[] }>(`/claims${qs({ branch })}`),
     /** The super admin: buy stock and send it to a branch, which confirms it. */
     receivePurchase: (data: NewPurchase) => post<{ purchase_id: string; devices: number }>('/purchases', data),
+    /** The super admin: phones and gadgets of one invoice together. */
+    receiveStock: (data: StockReceipt) => post<{ purchase_id: string | null; devices: number; units: number }>('/stock/receive', data),
+    /** Admins: phones and gadgets to another branch, with what moving them cost. */
+    transferStock: (data: StockTransfer) => post<{ transfer_id: string; phones: number; units: number; fee: number }>('/transfers', data),
     /** Admins: what the owner sent that the branch has not confirmed yet. */
     incoming: (branch?: string | null) => call<IncomingStock>(`/incoming${qs({ branch })}`),
     confirmIncoming: (data: { imeis: string[]; gadget_shipments: string[] }) =>
@@ -107,6 +113,8 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     codParcels: (branch?: string | null) => call<{ parcels: CodParcel[] }>(`/cod${qs({ branch })}`),
     markReceivedByBuyer: (deliveryId: string) => post<{ ok: true }>(`/deliveries/${deliveryId}/received`, {}),
     markDeliveryFailed: (deliveryId: string, note?: string) => post<{ ok: true }>(`/deliveries/${deliveryId}/failed`, { note }),
+    /** A reserved order goes out: the parcel and the phone are on their way. */
+    shipReserved: (deliveryId: string, trackingNo?: string) => post<{ ok: true }>(`/deliveries/${deliveryId}/ship`, { tracking_no: trackingNo }),
     // Gadgets: counted per branch, apart from the phones.
     gadgets: (q: { search?: string; branch?: string | null } = {}) =>
       call<{ gadgets: Gadget[] }>(`/gadgets${qs({ search: q.search, branch: q.branch })}`),
@@ -116,7 +124,7 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     gadgetHistory: (id: string, branch?: string | null) => call<{ moves: GadgetMove[] }>(`/gadgets/${id}/history${qs({ branch })}`),
     receiveGadgets: (data: GadgetReceipt) => post<{ units: number }>('/gadgets/receive', data),
     /** Admins: the branch really has qty (note says why). */
-    countGadget: (id: string, data: { branch_id?: string | null; qty: number; note: string }) =>
+    countGadget: (id: string, data: { branch_id?: string | null; qty: number; note: string; keep_value?: boolean }) =>
       post<{ ok: true }>(`/gadgets/${id}/count`, data),
     transferGadget: (id: string, data: { from_branch?: string | null; to_branch: string; qty: number; note?: string }) =>
       post<{ ok: true }>(`/gadgets/${id}/transfer`, data),

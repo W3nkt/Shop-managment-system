@@ -27,7 +27,7 @@ export const phoneUrl = (imei: string) => `${appUrl()}#/scan/${imei}`;
 export const padBill = (n: number | string) => String(n).padStart(6, '0');
 
 /** Warranty periods offered at the sale, in days. */
-export const WARRANTY_CHOICES = [0, 7, 30, 90, 180, 365] as const;
+export const WARRANTY_CHOICES = [0, 7, 14, 30, 90, 180, 365] as const;
 export const DEFAULT_WARRANTY = 30;
 
 /** "7 days", "1 month", "3 months", "1 year", or "No warranty". */

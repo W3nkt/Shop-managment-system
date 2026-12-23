@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { CheckCheck, LoaderCircle, PackageCheck, PackagePlus, ScanBarcode, Truck } from 'lucide-react';
-import { seesCost, type IncomingGadgets, type IncomingPhone } from '@stock/shared';
+import { ArrowRightLeft, CheckCheck, LoaderCircle, PackageCheck, PackagePlus, ScanBarcode, Truck } from 'lucide-react';
+import { seesCost, seesMoney, type IncomingGadgets, type IncomingPhone } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { shortDate, useApp, useLoad } from '../lib/app';
 import { navigate } from '../lib/router';
@@ -184,9 +184,14 @@ export function IncomingActions({ gadgets = false }: { gadgets?: boolean }) {
           {n > 0 && <Badge tone="warn">{n}</Badge>}
         </button>
       )}
+      {seesMoney(me.role) && me.branches.length > 1 && (
+        <button className="btn violet" onClick={() => navigate('stock', 'move')}>
+          <ArrowRightLeft size={18} aria-hidden /> {t('moveToBranch')}
+        </button>
+      )}
       {owner && (
         <button className="btn primary" onClick={() => navigate('stock', gadgets ? 'gadget-receive' : 'add')}>
-          <PackagePlus size={18} aria-hidden /> {t(gadgets ? 'receiveGadgets' : 'addStock')}
+          <PackagePlus size={18} aria-hidden /> {t(gadgets ? 'addGadgetStock' : 'addPhoneStock')}
         </button>
       )}
     </>
