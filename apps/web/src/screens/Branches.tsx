@@ -1,11 +1,11 @@
 import { forwardRef, lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import {
-  Banknote, CalendarCheck, CalendarClock, CalendarDays, ChevronRight, Clock, Contact, ExternalLink, FileText, Link, LoaderCircle, LocateFixed,
+  Banknote, CalendarCheck, Crown, CalendarClock, CalendarDays, ChevronRight, Clock, Contact, ExternalLink, FileText, Link, LoaderCircle, LocateFixed,
   Mail, Map as MapIcon, Send, MapPin, MapPinned, MessageCircle, Navigation, PackageCheck, Phone, Plus, Save, Shield, Sparkles, Store,
-  Sunrise, Sunset, Trash, Upload, User, UserPlus, Users, Wallet,
+  Sunrise, Sunset, Trash, Upload, User, UserPlus, UserRoundX, Users, Wallet,
   type LucideIcon, type LucideProps,
 } from 'lucide-react';
-import { formatKip, type BranchDetail, type Role } from '@stock/shared';
+import { formatKip, type BranchDetail, type Person, type Role } from '@stock/shared';
 import { api, supabase } from '../lib/supabase';
 import { useApp, useLoad } from '../lib/app';
 import {
@@ -13,7 +13,7 @@ import {
 } from '../lib/geo';
 import { DAY_KEYS, DEFAULT_HOURS, formatHours, parseHours, type Hours } from '../lib/hours';
 import { dayCount } from '../lib/status';
-import { Alert, Avatar, Badge, CardHead, EmptyState, Field, Modal, Segmented, Skeleton, Stat, SubHeader, Switch, toast } from '../components/ui';
+import { Alert, Avatar, Badge, CardHead, ConfirmDialog, EmptyState, Field, Modal, Segmented, Skeleton, Stat, SubHeader, Switch, toast } from '../components/ui';
 
 const MapPicker = lazy(() => import('../components/MapPicker'));
 
@@ -472,9 +472,15 @@ export function PeopleCard({ branchId }: { branchId: string | null }) {
   const [role, setRole] = useState<Role>(roles[roles.length - 1]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<Person | null>(null);
+  const self = removing?.email === me.email;
   const roleName = (r: Role) => (r === 'super_admin' ? t('superAdmin') : r === 'branch_admin' ? t('branchAdmin') : t('staffRole'));
-  const canRemove = (r: Role, mail: string) => mail !== me.email && (me.role === 'super_admin' || r === 'staff');
   const people = list.data?.people ?? [];
+  // No one removes the main super admin. A super admin may remove themself while the main one stays.
+  const hasMain = people.some((p) => p.main);
+  const canRemove = (p: Person) => !p.main && (p.email === me.email
+    ? me.role === 'super_admin' && hasMain
+    : me.role === 'super_admin' || p.role === 'staff');
   return (
     <section className="card">
       <CardHead icon={branchId === null ? Shield : Users} tone="cyan" title={branchId === null ? t('superAdmin') : t('people')}
@@ -497,18 +503,40 @@ export function PeopleCard({ branchId }: { branchId: string | null }) {
                     try { await api.resendInvite(p.email); toast(`${t('inviteEmailed')}: ${p.email}`); } catch (x) { setErr((x as Error).message); }
                   }}><Send size={16} /></button>
               )}
-              <Badge tone={p.role === 'staff' ? 'neutral' : 'violet'} icon={p.role === 'staff' ? User : Shield}><span className="hide-sm">{roleName(p.role)}</span></Badge>
-              {canRemove(p.role, p.email) && (
+              {p.main
+                ? <Badge tone="accent" icon={Crown}>{t('mainAdmin')}</Badge>
+                : <Badge tone={p.role === 'staff' ? 'neutral' : 'violet'} icon={p.role === 'staff' ? User : Shield}><span className="hide-sm">{roleName(p.role)}</span></Badge>}
+              {canRemove(p) && (
                 <button type="button" className="icon-btn sm" aria-label={`${t('remove')} ${p.name ?? p.email}`} title={t('remove')}
-                  onClick={async () => {
-                    if (!window.confirm(t('removeConfirm'))) return;
-                    try { await api.removePerson(p.email); list.reload(); toast(t('saved')); } catch (x) { setErr((x as Error).message); }
-                  }}><Trash size={16} /></button>
+                  onClick={() => setRemoving(p)}><Trash size={16} /></button>
               )}
             </div>
           ))}
         </div>
       )}
+      <ConfirmDialog open={!!removing} onClose={() => setRemoving(null)} icon={UserRoundX}
+        title={t(self ? 'removeSelfTitle' : 'removeTitle')}
+        message={t(self ? 'removeSelfBody' : removing?.signed_in ? 'removeBody' : 'removeInviteBody')}
+        confirmLabel={t('removeYes')}
+        onConfirm={async () => {
+          if (!removing) return;
+          await api.removePerson(removing.email);
+          if (self) { await supabase.auth.signOut(); return; }
+          toast(`${t('personRemoved')}: ${removing.email}`);
+          setRemoving(null);
+          list.reload();
+        }}>
+        {removing && (
+          <>
+            <Avatar name={removing.name ?? removing.email} />
+            <div className="grow">
+              <b className="ellipsis">{removing.name ?? removing.email}</b>
+              <span className="ellipsis">{removing.name ? removing.email : roleName(removing.role)}</span>
+            </div>
+            <Badge tone={removing.role === 'staff' ? 'neutral' : 'violet'} icon={removing.role === 'staff' ? User : Shield}>{roleName(removing.role)}</Badge>
+          </>
+        )}
+      </ConfirmDialog>
       <hr className="divider" />
       <form className="form" onSubmit={async (e) => {
         e.preventDefault();

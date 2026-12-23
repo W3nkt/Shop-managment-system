@@ -391,6 +391,7 @@ export const GUIDES: Guide[] = [
       { tab: 'settings', at: { key: 'branches' }, tap: true, text: 'ແຕະ {branches}.' },
       { at: { key: 'superAdmin', in: 'button' }, tap: true, text: 'ແຕະບັດ {superAdmin}.' },
       { at: { key: 'invitePerson', in: 'form' }, text: 'ໃສ່ {email} ແລ້ວແຕະ {invite}. ຜູ້ດູແລສູງສຸດເຫັນທຸກສາຂາ ແລະ ຕົ້ນທຶນ: ເຊີນສະເພາະຄົນທີ່ໄວ້ໃຈ. ເຂົາຕ້ອງຕັ້ງການຢືນຢັນ 2 ຂັ້ນຕອນ ເມື່ອເຂົ້າເທື່ອທຳອິດ.' },
+      { text: '{mainAdmin}: ເຈົ້າຂອງຮ້ານ, ບໍ່ມີໃຜລຶບອອກໄດ້. ຜູ້ດູແລສູງສຸດຄົນອື່ນ ລຶບອອກໄດ້ ລວມທັງລຶບຕົວເອງ (ທ່ານຈະອອກຈາກລະບົບ).' },
     ],
   },
   {

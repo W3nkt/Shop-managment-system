@@ -1,7 +1,7 @@
 import {
   cloneElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode,
 } from 'react';
-import { ArrowLeft, Check, CircleCheck, CircleExclamationPoint, Copy, Info, TrendingDown, TrendingUp, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Check, CircleCheck, CircleExclamationPoint, Copy, Info, LoaderCircle, TrendingDown, TrendingUp, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { formatKip, type DeviceStatus } from '@stock/shared';
 import { useApp } from '../lib/app';
 import { STATUS_META, type Tone } from '../lib/status';
@@ -300,6 +300,56 @@ export function Modal({ open, onClose, title, subtitle, icon: Icon, children, fo
           </div>
           <div className="modal-body">{children}</div>
           {footer && <div className="modal-foot">{footer}</div>}
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+/**
+ * A warning before something that cannot simply be taken back: a big icon, what it
+ * does, what it is about (children), then Cancel or the red action. Cancel has the
+ * focus, so Enter never removes by mistake. An error from onConfirm shows inside.
+ */
+export function ConfirmDialog({ open, onClose, onConfirm, title, message, confirmLabel, icon: Icon = TriangleAlert, children }: {
+  open: boolean; onClose: () => void; onConfirm: () => Promise<void> | void;
+  title: string; message: ReactNode; confirmLabel: string; icon?: LucideIcon; children?: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const hid = useId();
+  const did = useId();
+  const { t } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d) return;
+    if (open && !d.open) { setErr(null); d.showModal(); cancel.current?.focus(); }
+    if (!open && d.open) d.close();
+  }, [open]);
+  const close = () => { if (!busy) onClose(); };
+  return (
+    <dialog ref={ref} role="alertdialog" className="modal sm confirm" aria-labelledby={hid} aria-describedby={did}
+      onCancel={(e) => { e.preventDefault(); close(); }}
+      onClick={(e) => { if (e.target === ref.current) close(); }}>
+      {open && (
+        <div className="modal-inner confirm-inner">
+          <span className="confirm-icon" aria-hidden><Icon size={30} strokeWidth={2.2} /></span>
+          <h2 id={hid}>{title}</h2>
+          <div id={did} className="confirm-msg">{message}</div>
+          {children && <div className="confirm-subject">{children}</div>}
+          {err && <Alert>{err}</Alert>}
+          <div className="confirm-actions">
+            <button ref={cancel} type="button" className="btn" onClick={close} disabled={busy}>{t('cancel')}</button>
+            <button type="button" className="btn danger solid" disabled={busy} aria-busy={busy}
+              onClick={async () => {
+                setBusy(true); setErr(null);
+                try { await onConfirm(); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+              }}>
+              {busy ? <LoaderCircle size={18} className="spin" aria-hidden /> : <Icon size={18} aria-hidden />} {confirmLabel}
+            </button>
+          </div>
         </div>
       )}
     </dialog>

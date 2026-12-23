@@ -453,6 +453,8 @@ export interface Person {
   role: Role;
   user_id: string | null;
   signed_in: boolean;
+  /** The main super admin (the owner): no one can remove them. */
+  main?: boolean;
 }
 
 // ---------------------------------------------------------------- gadgets
