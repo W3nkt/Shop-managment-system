@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
-  Banknote, Camera, Globe, HandCoins, Hash, Headphones, Info, LoaderCircle, MapPin, PackageCheck, PackageX, Phone, Printer,
-  ReceiptText, Send, ShieldCheck, ShoppingBag, Sticker, Store, Tag, Truck, Undo2, UserRound, Wallet, CircleX,
-} from 'lucide-react';
+  Banknote, Camera, Globe, HandCoins, Hash, Headphones, Info, LoaderCircle, MapPin, PackageCheck, Phone, Printer,
+  ReceiptText, Send, ShieldCheck, ShoppingBag, Sticker, Store, Tag, Truck, Undo2, UserRound, Wallet, } from 'lucide-react';
 import {
   formatKip, formatThb, placeLabel, seesMoney, type Currency, type DeviceSale, type PaymentType, type TextKey, type WarrantyState,
 } from '@stock/shared';
@@ -18,7 +17,8 @@ import {
   AddressFields, BLANK_SHIP, BuyerFields, buyerIn, CourierPicker, digitsOf, kipInput, ModeCards, payFor, payOptions, rememberCourier,
   shipErrors, shipPayload, useCouriers, type SellMode, type ShipTo,
 } from '../components/Shipping';
-import { BillGadgets, cartLinesIn, cartProblem, cartTotal, cartUnits, GadgetCart, type CartLine } from './Gadgets';
+import { CancelOrderButton } from '../components/CancelOrder';
+import { BillGadgets, cartGifts, cartLinesIn, cartProblem, cartTotal, cartUnits, GadgetCart, type CartLine } from './Gadgets';
 
 const LAST_WARRANTY = 'lastWarranty';
 const addDays = (ymd: string, n: number) => {
@@ -156,10 +156,13 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
 
       <div className="line-section">
         <span className="line-section-title"><Headphones size={15} aria-hidden /> {t('gWithPhone')}<span className="opt muted"> · {t('optional')}</span></span>
-        <GadgetCart branchId={branchId} lines={gadgets} onChange={setGadgets} />
+        <GadgetCart branchId={branchId} lines={gadgets} onChange={setGadgets} gifts />
         {gadgets.length > 0 && (
           <p className="field-hint row gap-xs"><Info size={13} aria-hidden />
-            {`${t('phoneItem')} ${formatKip(kip)} + ${cartUnits(gadgets)} ${t('gadgetsShort')} ${formatKip(extra)} = ${formatKip(total)}`}
+            {`${t('phoneItem')} ${formatKip(kip)}`}
+            {cartUnits(gadgets) > cartGifts(gadgets) ? ` + ${cartUnits(gadgets) - cartGifts(gadgets)} ${t('gadgetsShort')} ${formatKip(extra)}` : ''}
+            {cartGifts(gadgets) ? ` + ${cartGifts(gadgets)} ${t('free')}` : ''}
+            {` = ${formatKip(total)}`}
             {online && payment === 'cod' ? ` · ${t('codCollects')}` : ''}
           </p>
         )}
@@ -283,7 +286,8 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
         </div>
       )}
       {sale.delivery_id && sale.delivery_status === 'packed' && !refunded && (
-        <ReservedActions deliveryId={sale.delivery_id} tracking={sale.tracking_no} busy={busy} onAct={act} />
+        <ReservedActions deliveryId={sale.delivery_id} tracking={sale.tracking_no} busy={busy} onAct={act}
+          paid={Math.max(0, sale.total - (sale.cod_amount ?? 0))} />
       )}
       {sale.delivery_id && sale.delivery_status === 'out_for_delivery' && (
         <div className="row gap-s">
@@ -291,10 +295,8 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
             onClick={() => act(() => api.markReceivedByBuyer(sale.delivery_id!), `${t('receivedByBuyer')} ✓`)}>
             <PackageCheck size={18} /> {t('markReceived')}
           </button>
-          <button type="button" className="btn danger" disabled={busy}
-            onClick={() => act(() => api.markDeliveryFailed(sale.delivery_id!), `${t('markFailed')} ✓`)}>
-            <PackageX size={18} /> <span className="hide-sm">{t('markFailed')}</span>
-          </button>
+          <CancelOrderButton reserved={false} busy={busy} paid={Math.max(0, sale.total - (sale.cod_amount ?? 0))}
+            onConfirm={(pct) => act(() => api.markDeliveryFailed(sale.delivery_id!, undefined, pct), `${t('markFailed')} ✓`)} />
         </div>
       )}
       {err && <Alert>{err}</Alert>}
@@ -316,8 +318,8 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
 }
 
 /** A reserved order (deposit paid, the phone kept in the shop): send it now, or cancel. */
-function ReservedActions({ deliveryId, tracking, busy, onAct }: {
-  deliveryId: string; tracking: string | null; busy: boolean; onAct: (fn: () => Promise<unknown>, ok: string) => void;
+function ReservedActions({ deliveryId, tracking, busy, onAct, paid }: {
+  deliveryId: string; tracking: string | null; busy: boolean; onAct: (fn: () => Promise<unknown>, ok: string) => void; paid: number;
 }) {
   const { t } = useApp();
   const [no, setNo] = useState(tracking ?? '');
@@ -329,10 +331,8 @@ function ReservedActions({ deliveryId, tracking, busy, onAct }: {
       </Field>
       <div className="row gap-s">
         <button className="btn primary grow" disabled={busy}><Send size={18} /> {t('shipNow')}</button>
-        <button type="button" className="btn danger" disabled={busy}
-          onClick={() => onAct(() => api.markDeliveryFailed(deliveryId, 'reservation cancelled'), t('reserveCancelled'))}>
-          <CircleX size={18} /> <span className="hide-sm">{t('cancelReserve')}</span>
-        </button>
+        <CancelOrderButton reserved busy={busy} paid={paid}
+          onConfirm={(pct) => onAct(() => api.markDeliveryFailed(deliveryId, 'reservation cancelled', pct), t('reserveCancelled'))} />
       </div>
     </form>
   );

@@ -112,7 +112,9 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     couriers: () => call<{ couriers: Courier[] }>('/couriers'),
     codParcels: (branch?: string | null) => call<{ parcels: CodParcel[] }>(`/cod${qs({ branch })}`),
     markReceivedByBuyer: (deliveryId: string) => post<{ ok: true }>(`/deliveries/${deliveryId}/received`, {}),
-    markDeliveryFailed: (deliveryId: string, note?: string) => post<{ ok: true }>(`/deliveries/${deliveryId}/failed`, { note }),
+    /** keepPct: the share (0 to 100) of what was paid before sending that the shop keeps. */
+    markDeliveryFailed: (deliveryId: string, note?: string, keepPct = 0) =>
+      post<{ ok: true }>(`/deliveries/${deliveryId}/failed`, { note, keep_pct: keepPct }),
     /** A reserved order goes out: the parcel and the phone are on their way. */
     shipReserved: (deliveryId: string, trackingNo?: string) => post<{ ok: true }>(`/deliveries/${deliveryId}/ship`, { tracking_no: trackingNo }),
     // Gadgets: counted per branch, apart from the phones.

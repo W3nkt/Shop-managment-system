@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRightLeft, Banknote, BatteryCharging, ChevronUp, CircleCheck, Bell, Cable, Camera, ClipboardList, Factory, Hash, Headphones, Info, LoaderCircle,
+  Aperture, ArrowRightLeft, Banknote, BatteryCharging, ChevronUp, CircleCheck, Bell, Cable, Camera, ClipboardList, Factory, Gift, Hash, Headphones, Info, LoaderCircle,
   Minus, PackagePlus, PackageSearch, Pencil, PlugZap, Plus, Printer, Puzzle, Receipt, RectangleVertical, ScanBarcode,
-  ScrollText, Search, Send, Sparkles, ShieldHalf, ShieldOff, ShoppingCart, Smartphone, Sticker, Store, Tag, Trash, TriangleExclamationPoint, Truck, Undo2,
+  ScrollText, Search, Send, Sparkles, Shield, ShieldHalf, ShieldOff, ShoppingCart, Smartphone, Sticker, Store, Tag, Trash, TriangleExclamationPoint, Truck, Undo2,
   X, type LucideIcon,
 } from 'lucide-react';
 import {
@@ -41,6 +41,8 @@ const money = (n: number | null | undefined) => (n != null ? formatKip(n, true) 
 
 export const CATEGORY: Record<GadgetCategory, { icon: LucideIcon; label: TextKey; tone: Tone }> = {
   screen_protector: { icon: ShieldHalf, label: 'gcScreen', tone: 'info' },
+  back_protector: { icon: Shield, label: 'gcBack', tone: 'cyan' },
+  camera_lens: { icon: Aperture, label: 'gcLens', tone: 'accent' },
   case: { icon: RectangleVertical, label: 'gcCase', tone: 'violet' },
   charger: { icon: PlugZap, label: 'gcCharger', tone: 'accent' },
   cable: { icon: Cable, label: 'gcCable', tone: 'cyan' },
@@ -538,8 +540,8 @@ function FileThumb({ file }: { file: File }) {
 const withGadget = (g: Gadget, l: GLine): GLine => ({
   ...l, gadget_id: g.id, isNew: false, sale: kipText(g.sale_price), floor: kipText(g.floor_price), floorAuto: true,
 });
-/** A line someone has started: a gadget picked, or a new one with a name or a barcode. */
-const gUsed = (l: GLine) => !!l.gadget_id || (l.isNew && (!!l.name.trim() || !!l.barcode));
+/** A line someone has started: a gadget picked, or a new one (named, scanned, or opened with New gadget). */
+const gUsed = (l: GLine) => !!l.gadget_id || l.isNew;
 /** Cost of one in kip (moving it to a branch adds to it later, on Move to other branch). */
 const gLanded = (l: GLine, rate: number) => (rate ? Math.round(digits(l.price) * rate) : 0);
 /** The lowest price worked out from the cost and the margin in Settings (0: not known yet). */
@@ -743,6 +745,13 @@ export function ReceiveGadgets() {
                       <ScanBarcode size={16} /><span className="hide-sm">{t('gScanOne')}</span>
                     </button>
                   )}
+                  {!gUsed(l) && (
+                    // A gadget not in stock yet, with or without a barcode: its details are typed right on this line.
+                    <button type="button" className="btn soft sm" aria-label={t('gNewTitle')} title={t('gNewTitle')}
+                      onClick={() => { setLine(i, { ...blankGLine(), qty: now.current[i].qty, price: now.current[i].price, isNew: true }); setFresh(i); }}>
+                      <Plus size={16} /><span className="hide-sm">{t('gNewTitle')}</span>
+                    </button>
+                  )}
                   {l.isNew && <Badge tone="accent" icon={Sparkles}>{t('gNewBadge')}</Badge>}
                   {l.isNew && (
                     <span className="row gap-xs g-line-photo">
@@ -848,23 +857,31 @@ export function ReceiveGadgets() {
 }
 
 // ---------------------------------------------------------------- a cart of gadgets (counter sale, or with a phone)
-export type CartLine = { gadget: Gadget; qty: number; price: string };
-export const cartTotal = (lines: CartLine[]) => lines.reduce((a, l) => a + l.qty * digits(l.price), 0);
+/** free: a gift with the phone (ຂອງແຖມ): on the bill at 0, its cost comes off the phone sale's profit. */
+export type CartLine = { gadget: Gadget; qty: number; price: string; free?: boolean };
+export const cartTotal = (lines: CartLine[]) => lines.reduce((a, l) => a + (l.free ? 0 : l.qty * digits(l.price)), 0);
 export const cartUnits = (lines: CartLine[]) => lines.reduce((a, l) => a + l.qty, 0);
-export const cartLinesIn = (lines: CartLine[]) => lines.map((l) => ({ gadget_id: l.gadget.id, qty: l.qty, price: digits(l.price) }));
+/** How many of the gadgets are gifts. */
+export const cartGifts = (lines: CartLine[]) => lines.reduce((a, l) => a + (l.free ? l.qty : 0), 0);
+export const cartLinesIn = (lines: CartLine[]) => lines.map((l) => (l.free
+  ? { gadget_id: l.gadget.id, qty: l.qty, price: 0, free: true }
+  : { gadget_id: l.gadget.id, qty: l.qty, price: digits(l.price) }));
 /** What stops the sale: more than the branch has, or (staff) a price below the floor. */
 export function cartProblem(lines: CartLine[], admin: boolean, t: (k: TextKey) => string): string | null {
   for (const l of lines) {
     if (l.qty > l.gadget.qty) return `${t('gOnlyLeft').replace('{n}', String(l.gadget.qty))} · ${l.gadget.full_name}`;
-    if (!admin && l.gadget.floor_price != null && digits(l.price) < l.gadget.floor_price) {
+    if (!l.free && !admin && l.gadget.floor_price != null && digits(l.price) < l.gadget.floor_price) {
       return `${t('floorPrice')}: ${formatKip(l.gadget.floor_price)} · ${l.gadget.full_name}`;
     }
   }
   return null;
 }
 
-/** The gadgets on a bill being made: quantity and price of each, from one branch's stock. */
-export function GadgetCart({ branchId, lines, onChange }: { branchId: string | null; lines: CartLine[]; onChange: (l: CartLine[]) => void }) {
+/** The gadgets on a bill being made: quantity and price of each, from one branch's stock.
+ *  gifts: with a phone, a line can be a free gift (ຂອງແຖມ). */
+export function GadgetCart({ branchId, lines, onChange, gifts = false }: {
+  branchId: string | null; lines: CartLine[]; onChange: (l: CartLine[]) => void; gifts?: boolean;
+}) {
   const { t, me } = useApp();
   const admin = seesMoney(me.role);
   const stock = useLoad(() => (branchId ? api.gadgets({ branch: branchId }) : Promise.resolve({ gadgets: [] as Gadget[] })), [branchId]);
@@ -893,14 +910,22 @@ export function GadgetCart({ branchId, lines, onChange }: { branchId: string | n
       {lines.length > 0 && (
         <ul className="cart-lines">
           {lines.map((l, i) => {
-            const below = !admin && l.gadget.floor_price != null && digits(l.price) < l.gadget.floor_price;
+            const below = !l.free && !admin && l.gadget.floor_price != null && digits(l.price) < l.gadget.floor_price;
             const over = l.qty > l.gadget.qty;
             return (
-              <li key={l.gadget.id} className="cart-line">
+              <li key={l.gadget.id} className={`cart-line${l.free ? ' is-gift' : ''}`}>
                 <GadgetIcon category={l.gadget.category} size={38} />
                 <div className="cart-main">
                   <b className="d-block">{l.gadget.full_name}</b>
-                  <span className={`small${over ? ' t-danger' : ' muted'}`}>{l.gadget.qty} {t('gInBranch')}</span>
+                  <span className="row gap-xs wrap">
+                    <span className={`small${over ? ' t-danger' : ' muted'}`}>{t('gInBranch').replace('{n}', String(l.gadget.qty))}</span>
+                    {gifts && (
+                      <button type="button" className={`chip gift-toggle${l.free ? ' on' : ''}`} aria-pressed={!!l.free}
+                        title={t('giftHint')} onClick={() => set(i, { free: !l.free })}>
+                        <Gift size={14} aria-hidden /> {t('free')}
+                      </button>
+                    )}
+                  </span>
                   {below && <span className="small t-danger d-block">{t('floorPrice')}: {formatKip(l.gadget.floor_price!)}</span>}
                 </div>
                 <div className="stepper" role="group" aria-label={`${t('qty')} · ${l.gadget.full_name}`}>
@@ -909,10 +934,10 @@ export function GadgetCart({ branchId, lines, onChange }: { branchId: string | n
                   <button type="button" className="icon-btn sm" aria-label={t('oneMore')} disabled={l.qty >= l.gadget.qty} onClick={() => set(i, { qty: l.qty + 1 })}><Plus size={16} /></button>
                 </div>
                 <div className="control cart-price">
-                  <input inputMode="numeric" aria-label={`${t('priceShort')} · ${l.gadget.full_name}`} value={l.price}
-                    onChange={(e) => set(i, { price: reformat(e.target.value) })} />
+                  <input inputMode="numeric" aria-label={`${t('priceShort')} · ${l.gadget.full_name}`} value={l.free ? t('free') : l.price}
+                    disabled={l.free} onChange={(e) => set(i, { price: reformat(e.target.value) })} />
                 </div>
-                <b className="cart-amount tnum">{digits(l.price) === 0 ? t('free') : formatKip(l.qty * digits(l.price))}</b>
+                <b className={`cart-amount tnum${l.free ? ' t-success' : ''}`}>{l.free ? t('free') : formatKip(l.qty * digits(l.price))}</b>
                 <button type="button" className="icon-btn sm" aria-label={`${t('remove')} · ${l.gadget.full_name}`} onClick={() => remove(i)}><Trash size={16} /></button>
               </li>
             );

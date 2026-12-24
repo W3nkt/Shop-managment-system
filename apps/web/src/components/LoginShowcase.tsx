@@ -206,7 +206,7 @@ function Badge({ icon, title, sub, style }: { icon: ReactNode; title: string; su
   );
 }
 
-const SHELF = ['iPhone 17 Pro', 'iPhone 17', 'iPhone Air', 'iPhone 16', 'ຫູຟັງ · Earphones', 'ຫົວສາກ · Chargers', 'ສາຍສາກ · Cables', 'ແບັດສຳຮອງ · Power banks', 'ເຄສ · Cases', 'ຟິມກັນຮອຍ · Screen protectors'];
+const SHELF = ['iPhone 17 Pro', 'iPhone 17', 'iPhone Air', 'iPhone 16', 'ຫູຟັງ · Earphones', 'ຫົວສາກ · Chargers', 'ສາຍສາກ · Cables', 'ແບັດສຳຮອງ · Power banks', 'ເຄສ · Cases', 'ກັນແຕກ · Screen protectors'];
 
 export function LoginShowcase() {
   return (

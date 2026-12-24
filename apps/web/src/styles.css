@@ -1343,6 +1343,10 @@ html:lang(lo) .paper { line-height: 1.5; }
 .cart-price { grid-area: price; min-width: 0; }
 .cart-price input { text-align: right; }
 .cart-amount { grid-area: amount; text-align: right; white-space: nowrap; }
+/* A free gift with the phone (ຂອງແຖມ): a small toggle under the name. */
+.gift-toggle { min-height: 26px; padding: 0 9px; font-size: 12px; gap: 4px; }
+.gift-toggle.on { background: var(--success-soft); border-color: var(--success); color: var(--success); font-weight: 600; }
+.cart-line.is-gift { border-color: color-mix(in srgb, var(--success) 45%, var(--border)); }
 @media (min-width: 480px) {
   .cart-line { grid-template-columns: auto auto minmax(0, 1fr) auto auto; grid-template-areas: 'icon main main amount del' 'icon step price price price'; }
   .cart-line > .g-art { display: grid; }

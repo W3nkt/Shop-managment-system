@@ -89,6 +89,16 @@ const imeisOf = (l: Line) => l.phones.map((p) => p[0]).filter(Boolean);
 const emptyLine = (condition: Condition = 'new'): Line => ({
   model: '', storage: 0, colour: '', condition, region: '', price: '', sale: '', floor: '', auto: true, floorAuto: true, phones: [[]],
 });
+/**
+ * Apple's region code, like LL/A: capitals, and the "/" put in by itself once
+ * two letters are typed. Only while typing forward, so Backspace can still take
+ * it out (and J/A still works: type the "/" after one letter).
+ */
+const regionInput = (next: string, prev: string) => {
+  let v = next.toUpperCase().replace(/[^A-Z0-9/]/g, '').replace(/\/+/g, '/');
+  if (v.length > prev.length && !v.includes('/') && v.length >= 2) v = `${v.slice(0, 2)}/${v.slice(2)}`;
+  return v.slice(0, 6);
+};
 const matchOf = (l: Line, products: Product[]) => products.find((p) =>
   same(p.model, l.model) && p.storage_gb === l.storage && same(p.colour, l.colour) && p.condition === l.condition && same(p.region_code, l.region));
 const storageRange = (s: number[]) => (s.length > 1 ? `${storageLabel(s[0])} – ${storageLabel(s[s.length - 1])}` : storageLabel(s[0]));
@@ -429,7 +439,8 @@ function LineCard({ i, l, total, currency, landed, tried, unitCost, floorCalc, m
                     options={(['new', 'open_box', 'used'] as Condition[]).map((c) => ({ id: c, label: t(conditionKey(c)) }))} />
                 </div>
                 <Field label={t('region')} icon={Globe} optional={t('optional')}>
-                  <input value={l.region} onChange={(e) => onIdentity({ region: e.target.value.toUpperCase() })} placeholder="LL/A" autoComplete="off" />
+                  <input value={l.region} onChange={(e) => onIdentity({ region: regionInput(e.target.value, l.region) })}
+                    placeholder="LL/A" autoComplete="off" autoCapitalize="characters" maxLength={6} />
                 </Field>
               </div>
             </>

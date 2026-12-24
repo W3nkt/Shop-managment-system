@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Banknote, CircleCheck, CircleX, Clock, Hash, MapPin, MessageCircle, PackageCheck, PackageX, Phone, Send, Tag, Truck, TriangleExclamationPoint, Wallet,
+  Banknote, CircleCheck, Clock, Hash, MapPin, MessageCircle, PackageCheck, Phone, Send, Tag, Truck, TriangleExclamationPoint, Wallet,
 } from 'lucide-react';
 import { formatKip, placeLabel, type CodParcel } from '@stock/shared';
 import { api } from '../lib/supabase';
@@ -9,6 +9,7 @@ import { Alert, Badge, CardHead, EmptyState, Field, Kip, PageHeader, Skeleton, S
 import { ParcelPhotos } from '../components/Photos';
 import { CourierLogo } from '../components/CourierLogo';
 import { SalesList } from './Sales';
+import { CancelOrderButton } from '../components/CancelOrder';
 
 /** Where the parcel goes: district, province · courier branch. */
 function Destination({ p }: { p: CodParcel }) {
@@ -162,9 +163,8 @@ export function CodScreen() {
                       onClick={() => act(() => api.markReceivedByBuyer(p.delivery_id), `${t('receivedByBuyer')} ✓`)}>
                       <PackageCheck size={16} /> {t('markReceived')}
                     </button>
-                    <button type="button" className="btn sm danger" onClick={() => act(() => api.markDeliveryFailed(p.delivery_id), `${t('markFailed')} ✓`)}>
-                      <PackageX size={16} /> <span className="hide-sm">{t('markFailed')}</span>
-                    </button>
+                    <CancelOrderButton small reserved={false} paid={Math.max(0, (p.total ?? 0) - p.cod_amount)}
+                      onConfirm={(pct) => act(() => api.markDeliveryFailed(p.delivery_id, undefined, pct), `${t('markFailed')} ✓`)} />
                   </span>
                   <div className="parcel-evidence">
                     <ParcelPhotos deliveryId={p.delivery_id} photos={p.photos ?? []} onChange={reload} />
@@ -214,10 +214,8 @@ function ReservedParcel({ p, onAct, onPhotos }: { p: CodParcel; onAct: (fn: () =
           <input className="mono" value={tracking} onChange={(e) => setTracking(e.target.value)} autoComplete="off" />
         </Field>
         <button className="btn sm primary"><Send size={16} /> {t('shipNow')}</button>
-        <button type="button" className="btn sm danger"
-          onClick={() => onAct(() => api.markDeliveryFailed(p.delivery_id, 'reservation cancelled'), t('reserveCancelled'))}>
-          <CircleX size={16} /> <span className="hide-sm">{t('cancelReserve')}</span>
-        </button>
+        <CancelOrderButton small reserved paid={Math.max(0, (p.total ?? 0) - p.cod_amount)}
+          onConfirm={(pct) => onAct(() => api.markDeliveryFailed(p.delivery_id, 'reservation cancelled', pct), t('reserveCancelled'))} />
       </form>
       <div className="parcel-evidence">
         <ParcelPhotos deliveryId={p.delivery_id} photos={p.photos ?? []} onChange={onPhotos} />

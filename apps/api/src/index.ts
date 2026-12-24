@@ -345,20 +345,21 @@ function depositOf(b: { deposit?: unknown; hold?: unknown; payment?: unknown }):
 const warrantyDays = (v: unknown) => (v === undefined || v === null || v === '' ? null : Number(v));
 const badWarranty = (d: number | null) => d !== null && !(Number.isInteger(d) && d >= 0 && d <= 3650);
 
-// Gadget lines on a bill: [{gadget_id, qty, price}]. A price of 0 is allowed (a
-// free screen protector); the database checks the floor price and the stock.
-// Returns the clean lines, or a message saying what is wrong.
-function gadgetLines(v: unknown): { gadget_id: string; qty: number; price: number }[] | string {
+// Gadget lines on a bill: [{gadget_id, qty, price, free?}]. A price of 0 is allowed;
+// free: a gift with the phone (ຂອງແຖມ), at 0. The database checks the floor price,
+// the stock, and that a gift goes with a phone. Returns the clean lines, or a message saying what is wrong.
+function gadgetLines(v: unknown): { gadget_id: string; qty: number; price: number; free?: true }[] | string {
   if (v === undefined || v === null) return [];
   if (!Array.isArray(v) || v.length > 50) return 'the gadget list is not valid';
   const lines = [];
   for (const l of v as Record<string, unknown>[]) {
     const qty = Number(l?.qty);
-    const price = Number(l?.price);
+    const free = l?.free === true;
+    const price = free ? 0 : Number(l?.price);
     if (!UUID.test(String(l?.gadget_id))) return 'the gadget list is not valid';
     if (!(Number.isInteger(qty) && qty > 0 && qty <= 9999)) return 'the quantity is 1 or more';
     if (!(Number.isFinite(price) && price >= 0)) return 'write the price of each gadget';
-    lines.push({ gadget_id: String(l.gadget_id), qty, price: Math.round(price) });
+    lines.push({ gadget_id: String(l.gadget_id), qty, price: Math.round(price), ...(free ? { free: true as const } : {}) });
   }
   return lines;
 }
@@ -458,9 +459,13 @@ app.post('/deliveries/:id/photos', async (c) => {
   return c.json({ photos: r.data ?? [] });
 });
 
+// Cancelled or not delivered. keep_pct: the share (0 to 100) of what the buyer paid
+// before sending (a deposit, or a bank transfer) that the shop keeps; the rest goes back.
 app.post('/deliveries/:id/failed', async (c) => {
-  const { note } = await c.req.json<{ note?: string }>().catch(() => ({ note: undefined }));
-  const r = await rpc(c.var.db, 'mark_delivery_failed', { p_delivery_id: c.req.param('id'), p_note: note ?? null });
+  const { note, keep_pct } = await c.req.json<{ note?: string; keep_pct?: unknown }>().catch(() => ({ note: undefined, keep_pct: undefined }));
+  const pct = keep_pct === undefined || keep_pct === null || keep_pct === '' ? 0 : Number(keep_pct);
+  if (!(Number.isInteger(pct) && pct >= 0 && pct <= 100)) return c.json(bad('the shop keeps 0 to 100%').body, 400);
+  const r = await rpc(c.var.db, 'mark_delivery_failed', { p_delivery_id: c.req.param('id'), p_note: note ?? null, p_keep_pct: pct });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json({ ok: true });
 });

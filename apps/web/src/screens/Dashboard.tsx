@@ -108,6 +108,7 @@ function Kpis({ d, money, cost }: { d: Dashboard; money: boolean; cost: boolean 
             {d.margin_pct != null && <span>{t('margin')} {d.margin_pct}%</span>}
             {d.fx_gain ? <span title={t('fxGainHint')}>· {t('fxGain')} + {formatKip(d.fx_gain)}</span> : null}
             {d.return_fees ? <span>· {t('returnFees')} + {formatKip(d.return_fees)}</span> : null}
+            {d.gift_cost ? <span title={t('giftHint')}>· {t('free')} − {formatKip(d.gift_cost)}</span> : null}
             <Delta now={d.gross_profit ?? 0} before={d.prev_gross_profit} label={t('vsPrevious')} />
           </>} />
         {sold}

@@ -128,6 +128,7 @@ export interface Dashboard {
   gadgets_sold: number;
   gadget_revenue: number | null; // in revenue too; null for staff
   fx_gain: number | null; // the shop's extra on baht payments, in revenue and profit too; null for staff
+  gift_cost?: number | null; // what the free gifts with phones cost (already off the profit); the owner only
   return_fees: number | null; // kept from phones brought back with nothing wrong; in revenue and profit; null for staff
   gadget_stock_units: number;
   gadget_stock_value: number | null; // null for staff
@@ -169,6 +170,7 @@ export interface CodParcel {
   courier_branch: string | null;
   received_by_buyer_at: string | null;
   deposit: number; // paid before; the courier collects cod_amount, the rest
+  total: number; // the whole bill; paid before sending = total - cod_amount
   gadget_qty: number; // gadgets in the parcel with the phone
   photos: ParcelPhoto[];
   late: boolean;
@@ -461,8 +463,8 @@ export interface Person {
 
 // ---------------------------------------------------------------- gadgets
 /** Accessories counted by quantity per branch, apart from the phones. */
-export type GadgetCategory = 'screen_protector' | 'case' | 'charger' | 'cable' | 'audio' | 'power_bank' | 'other';
-export const GADGET_CATEGORIES: GadgetCategory[] = ['screen_protector', 'case', 'charger', 'cable', 'audio', 'power_bank', 'other'];
+export type GadgetCategory = 'screen_protector' | 'back_protector' | 'camera_lens' | 'case' | 'charger' | 'cable' | 'audio' | 'power_bank' | 'other';
+export const GADGET_CATEGORIES: GadgetCategory[] = ['screen_protector', 'back_protector', 'camera_lens', 'case', 'charger', 'cable', 'audio', 'power_bank', 'other'];
 
 export interface Gadget {
   id: string;
@@ -519,6 +521,8 @@ export interface GadgetLine {
   gadget_id: string;
   qty: number;
   price: number;
+  /** A free gift with the phone (ຂອງແຖມ): price 0, its cost comes off the phone sale's profit. */
+  free?: boolean;
 }
 
 /** A gadget line on a bill. */
