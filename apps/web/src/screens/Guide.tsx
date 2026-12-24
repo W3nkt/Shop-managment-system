@@ -8,6 +8,7 @@ import { useApp } from '../lib/app';
 import type { Tab } from '../lib/router';
 import type { Tone } from '../lib/status';
 import { printElement } from '../lib/print';
+import { inApp } from '../lib/nativeapp';
 import { CHAPTERS, FIXES, GUIDES, stepsFor, type ChapterId, type Fix, type Guide } from '../lib/guides';
 import { Alert, CardHead, EmptyState, Segmented, SubHeader } from '../components/ui';
 import { GuideText, useTour } from '../components/Tour';
@@ -49,7 +50,7 @@ export function GuideScreen({ onBack }: { onBack: () => void }) {
   return (
     <>
       <SubHeader title={t('guide')} subtitle={`${t('guideFor')} ${roleName(role)}`} onBack={onBack}
-        actions={<button type="button" className="btn" onClick={print}><Printer size={18} aria-hidden /> {t('guidePdf')}</button>} />
+        actions={inApp() ? undefined : <button type="button" className="btn" onClick={print}><Printer size={18} aria-hidden /> {t('guidePdf')}</button>} />
       <div className="guide">
         {me.role === 'super_admin' && (
           <Segmented label={t('guideFor')} value={role} onChange={(r) => { setRole(r); setOpen(null); }} className="block"

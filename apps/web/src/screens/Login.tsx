@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowLeft, Boxes, KeyRound, LoaderCircle, Mail, MapPinned, Moon, ScanBarcode, ShieldCheck, Sparkles, Sun, Truck } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { say, supabase } from '../lib/supabase';
 import { useTheme } from '../lib/theme';
 import { LoginShowcase } from '../components/LoginShowcase';
 import { LogoMark, DeveloperLink } from '../components/Logo';
@@ -35,7 +35,7 @@ export function Login() {
     });
     setBusy(false);
     setCaptchaRound((n) => n + 1); // a token works once
-    if (error) setError(error.message);
+    if (error) setError(say(error.message));
     else setSent(true);
   }
   async function verify(e: React.FormEvent) {
@@ -44,7 +44,7 @@ export function Login() {
     setError(null);
     const { error } = await supabase.auth.verifyOtp({ email: email.trim().toLowerCase(), token: code.trim(), type: 'email' });
     setBusy(false);
-    if (error) setError(error.message);
+    if (error) setError(say(error.message));
   }
 
   return (

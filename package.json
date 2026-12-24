@@ -1,7 +1,7 @@
 {
   "name": "iphone-stock",
   "private": true,
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": ["packages/*", "apps/api", "apps/web"],
   "scripts": {
     "dev": "concurrently -k -n api,web -c blue,green npm:dev:api npm:dev:web",
     "dev:web": "npm -w apps/web run dev",

@@ -5,11 +5,11 @@ import { Truck } from 'lucide-react';
 const KNOWN: { key: string; match: RegExp }[] = [
   { key: 'hal', match: /\bhal\b|ຮຸ່ງອາລຸນ/i },
   { key: 'anousith', match: /anousith|ອານຸສິດ/i },
-  { key: 'unitel', match: /unitel|ຢູນິເທລ/i },
+  { key: 'unitel', match: /unitel|ຢູນິເທລ|ຢູນີເທວ/i },
   { key: 'mixay', match: /mixay|ມີໄຊ/i },
 ];
 
-const keyOf = (name: string | null | undefined) => (name ? KNOWN.find((k) => k.match.test(name))?.key : undefined);
+export const courierKey = (name: string | null | undefined) => (name ? KNOWN.find((k) => k.match.test(name))?.key : undefined);
 
 /** The shop's usual order: HAL, Anousith, Unitel, Mixay, then any others by name. */
 export function courierRank(name: string) {
@@ -18,7 +18,7 @@ export function courierRank(name: string) {
 }
 
 export function CourierLogo({ name, size = 40 }: { name: string | null | undefined; size?: number }) {
-  const key = keyOf(name);
+  const key = courierKey(name);
   const style = { width: size, height: size, borderRadius: Math.round(size * 0.26) };
   return key ? (
     <img className="courier-logo" src={`${import.meta.env.BASE_URL}couriers/${key}.webp`} alt="" width={size} height={size} style={style} loading="lazy" />

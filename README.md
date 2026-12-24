@@ -25,10 +25,11 @@ phone is tracked by its IMEI from the supplier invoice to the customer.
 - Landed cost = phone price + a share of shipping from Thailand, split by price, at the batch's THB → kip rate.
 - COD: the shop marks **Received by buyer**; the delivery becomes **Completed** only when the courier's transfer is recorded. If it is not Completed 1 day later, the parcel shows as late and the owner (and the branch, if it has a Telegram chat) gets a message to chat with the courier.
 - Profit counts on the day the buyer has the phone: price − discount − landed cost − courier fee.
-- Selling is **in-store** (cash or bank transfer; the buyer takes the phone now) or **online** by courier (HAL Express, Anousith Express, Unitel Logistics, Mixay Express), paid by bank transfer first or COD. Cash is for in-store sales only. An online sale needs the buyer's phone, the province and district (from the full list of Laos's 18 provinces and 148 districts) and the courier's branch.
+- Selling is **in-store** (cash or bank transfer; the buyer takes the phone now) or **online** by courier (HAL Express, Anousith Express, Unitel Logistics, Mixay Express), paid by bank transfer first or COD. Cash is for in-store sales only. An online sale needs the buyer's phone, the province and district (from the full list of Laos's 18 provinces and 148 districts) and the courier's branch, typed with suggestions from the public branch lists of HAL, Anousith and Unitel (`apps/web/src/data/branches`).
 - Every sale has a warranty chosen at the sale (none, 7 days, 1, 3 or 6 months, 1 year). It starts at once in the store, and on delivery for an online sale. A returned sale has no warranty.
 - Every sale has a numbered bill. Its receipt (80 or 58 mm thermal roll, or A5) shows the warranty and a QR code holding the bill number and a signature (HMAC-SHA256 with a key only the database can read), so a copied or invented bill is caught when the buyer claims. Scanning it opens the warranty check: is the warranty active, is it the same phone (IMEI), and the claims made and what the shop did. Any branch can check a bill from its QR code; a bill number typed by hand finds only the branch's own bills.
-- An online sale also prints a parcel label for the courier (100×150 or 100×100 mm sticker, or 80 mm roll): COD amount or "paid", the receiver, the courier branch and address in Lao and English, and the sender. It does not name the model.
+- The iPad and iPhone app (`apps/mobile`) prints receipts straight on the branch's Wi-Fi printer (Xprinter XP-N160II or another ESC/POS printer, port 9100). A browser cannot reach a printer on the network; a branch with a Windows computer can also run a small helper there (`printer-helper.ps1`), which takes receipts from any browser through the database and passes them on, over the network or to a printer on that computer's USB cable (C200I). An admin saves the printer's address in Settings → Receipt printer. `printer-wifi.ps1`, downloaded from the same page, moves an Xprinter to another Wi-Fi over its USB cable (command `1F 1B 1F B4`).
+- An online sale also prints a parcel label for the courier (100×150 or 100×100 mm sticker, or 80 mm roll): COD amount or "paid", the receiver, the courier branch and address, and the sender with the branch's phone, in Lao. It does not name the model.
 - When a buyer brings a phone back, its sale is taken out of revenue and profit. The order, the return with its reason and the phone's history are all kept, and the sales list on the dashboard still shows it, crossed out.
 - Staff cannot sell below a model's floor price.
 - Gadgets (screen protectors, cases, chargers, cables, earphones, power banks…) have their own stock, counted by quantity per branch and found by name or barcode. Landed cost is averaged over each delivery. They sell on their own bill at the counter (cash or bank transfer; no warranty), or on a phone's bill: in the shop, or in the parcel with the phone, where COD collects them too and they count when the buyer has the parcel. A failed parcel puts them back in stock. A buyer can bring one back (unopened goes back on sale), and admins correct counts with a reason and move stock between branches. Staff cannot sell a gadget below its floor price.
@@ -94,11 +95,23 @@ The hourly COD alert does not run by itself locally. To test it, put
 `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in
 `.dev.vars` and open <http://localhost:8787/cdn-cgi/local/scheduled>.
 
-## Mobile app later
+## iPad and iPhone app
 
-Add `apps/mobile` with Expo (React Native). Import `@stock/shared` for the API
-client, statuses, IMEI check and Lao/English text, and sign in with Supabase
-the same way. No backend change is needed.
+`apps/mobile` (Expo) shows touvangshop.com full screen and adds direct printing, app
+notifications (through Expo's push service) and the iOS share sheet. It works on any internet
+connection; only printing needs the printer's Wi-Fi. The screens are the web app's, so deploying the web app updates the app
+too; a new build is needed only when `apps/mobile` changes. It has its own
+`node_modules`, apart from the workspaces, so the web deploy does not install it.
+
+```sh
+cd apps/mobile
+npm install
+npm test               # printing, against a pretend printer
+npm run typecheck
+npx eas-cli@latest login
+npx eas-cli@latest init   # once: links the project to your Expo account
+npm run build:ios         # builds in the cloud (no Mac) and sends it to TestFlight
+```
 
 ## Not built yet
 

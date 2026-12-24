@@ -1,0 +1,35 @@
+{
+  "expo": {
+    "name": "Touvang Shop",
+    "slug": "touvang-shop",
+    "version": "1.1.0",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#0B0F14",
+    "icon": "./assets/icon.png",
+    "plugins": [["expo-notifications", { "mode": "production" }]],
+    "platforms": [
+      "ios"
+    ],
+    "ios": {
+      "bundleIdentifier": "com.touvangshop.app",
+      "supportsTablet": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Touvang Shop connects to the receipt printer on your shop's Wi-Fi to print receipts.",
+        "NSCameraUsageDescription": "Touvang Shop uses the camera to scan IMEI numbers, barcodes and bills, and to take photos of parcels and products.",
+        "NSPhotoLibraryUsageDescription": "Touvang Shop lets you pick photos of parcels and products.",
+        "NSPhotoLibraryAddUsageDescription": "Touvang Shop saves pictures of receipts to your photos.",
+        "NSLocationWhenInUseUsageDescription": "Touvang Shop uses your location to set a branch's place on the map."
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "1321fde8-3099-4a92-8a38-4506f04df09b"
+      }
+    },
+    "owner": "w3n"
+  }
+}

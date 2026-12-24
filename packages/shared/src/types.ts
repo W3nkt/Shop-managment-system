@@ -675,6 +675,23 @@ export interface ActivityPage {
 }
 
 /** Lowest price from cost: a phone's lowest price is its landed cost plus this margin (or its model's, when higher). */
+/** A branch's receipt printer on its own Wi-Fi. The iPad and iPhone app prints on it directly;
+ * a browser prints through a helper on a Windows computer there, when the branch has one. */
+export interface ReceiptPrinter {
+  branch_id: string;
+  branch_name: string;
+  name: string;
+  host: string; // its address on that Wi-Fi, or 'usb': on the branch computer's USB cable
+  paired: boolean; // a computer was connected
+  online: boolean; // and its helper is running now
+  last_seen: string | null;
+}
+export type PrintProblem = 'unreachable' | 'no_usb' | 'no_paper' | 'cover_open' | 'timeout' | 'failed';
+export interface PrintJob {
+  status: 'queued' | 'printing' | 'done' | 'failed';
+  error: PrintProblem | null;
+}
+
 export interface PriceRules {
   floor_margin_pct: number;
 }

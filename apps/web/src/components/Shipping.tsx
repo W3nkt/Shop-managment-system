@@ -1,11 +1,13 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Banknote, Check, Globe, HandCoins, Hash, Landmark, MapPin, Phone, Store, Truck, UserRound, type LucideIcon } from 'lucide-react';
-import { findProvince, PROVINCES, type Courier, type PaymentType, type Place, type TextKey } from '@stock/shared';
+import { findDistrict, findProvince, PROVINCES, type Courier, type PaymentType, type Place, type TextKey } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { useApp, useLoad } from '../lib/app';
 import { Field } from './ui';
 import { Select, type SelectOption } from './Select';
-import { CourierLogo, courierRank } from './CourierLogo';
+import { CourierLogo, courierKey, courierRank } from './CourierLogo';
+import { BranchInput, useBranches } from './BranchInput';
+import { findBranch } from '../lib/branches';
 
 // What an online sale needs, shared by the phone sale and the gadget sale:
 // in the shop or online, how it is paid, the courier, the buyer and where it goes.
@@ -138,8 +140,8 @@ export function BuyerFields({ ship, onChange, online, show }: {
 }
 
 /** Where the parcel goes: province, district, the courier's branch, tracking number and fee. */
-export function AddressFields({ ship, onChange, show }: {
-  ship: ShipTo; onChange: (s: ShipTo) => void; show: (k: ShipErrorKey) => string | null;
+export function AddressFields({ ship, courier, onChange, show }: {
+  ship: ShipTo; courier: Courier | undefined; onChange: (s: ShipTo) => void; show: (k: ShipErrorKey) => string | null;
 }) {
   const { t, lang } = useApp();
   const placeOption = (p: Place): SelectOption => ({
@@ -147,6 +149,16 @@ export function AddressFields({ ship, onChange, show }: {
   });
   const provinceOptions = useMemo(() => PROVINCES.map(placeOption), [lang]); // eslint-disable-line react-hooks/exhaustive-deps
   const districtOptions = useMemo(() => findProvince(ship.province)?.districts.map(placeOption) ?? [], [ship.province, lang]); // eslint-disable-line react-hooks/exhaustive-deps
+  const branches = useBranches(courierKey(courier?.name));
+  const known = !!branches && !!findBranch(branches, ship.branch);
+  // Another courier: a branch picked from the last one's list is not one of theirs.
+  const picked = useRef<{ courier?: string; name: string } | null>(null);
+  useEffect(() => {
+    const p = picked.current;
+    if (!p || !courier || p.courier === courier.id) return;
+    picked.current = null;
+    if (ship.branch === p.name) onChange({ ...ship, branch: '' });
+  }, [courier?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="line-section">
       <span className="line-section-title"><MapPin size={15} aria-hidden /> {t('deliveryAddress')}</span>
@@ -163,8 +175,20 @@ export function AddressFields({ ship, onChange, show }: {
             disabled={!ship.province} options={districtOptions} onChange={(v) => onChange({ ...ship, district: v })} />
         </Field>
       </div>
-      <Field label={t('courierBranch')} icon={Store} error={show('branch')} hint={t('courierBranchHint')}>
-        <input autoComplete="off" value={ship.branch} onChange={(e) => onChange({ ...ship, branch: e.target.value })} />
+      <Field label={t('courierBranch')} icon={Store} error={show('branch')}
+        hint={known ? <span className="t-success">✓ {t('courierBranchFound').replace('{courier}', courier?.name ?? '')}</span>
+          : branches ? t('courierBranchType') : t('courierBranchHint')}>
+        <BranchInput value={ship.branch} index={branches} known={known} courier={courier?.name ?? ''}
+          province={findProvince(ship.province)} district={findDistrict(findProvince(ship.province), ship.district)?.code}
+          onChange={(branch) => onChange({ ...ship, branch })}
+          onPick={(b) => {
+            picked.current = { courier: courier?.id, name: b.name };
+            const p = findProvince(b.province);
+            onChange({
+              ...ship, branch: b.name, province: ship.province || (p?.lo ?? ''),
+              district: ship.district || (findDistrict(p, b.district)?.lo ?? ''),
+            });
+          }} />
       </Field>
       <div className="fields two">
         <Field label={t('trackingNo')} icon={Hash} optional={t('optional')}>

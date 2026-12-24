@@ -4,6 +4,7 @@
 -- KEPT: auth.users, profiles, invites, push_subscriptions (people)
 --       branches
 --       settings, app_secrets, status_transitions (the app's own setup)
+--       receipt_printers, print_jobs (each branch's receipt printer)
 --       couriers (the courier list the first migration added)
 -- DELETED: every sale, parcel, COD payment, return, warranty claim, customer,
 --          phone, gadget count, purchase, stock move, exchange rate,

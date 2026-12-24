@@ -6,7 +6,7 @@ import {
   type LucideIcon, type LucideProps,
 } from 'lucide-react';
 import { formatKip, type BranchDetail, type Person, type Role } from '@stock/shared';
-import { api, supabase } from '../lib/supabase';
+import { api, say, supabase } from '../lib/supabase';
 import { useApp, useLoad } from '../lib/app';
 import {
   addressAt, currentPosition, directionsUrl, embedUrl, formatLatLng, isShortMapsLink, mapsUrl, parseLatLng, type LatLng,
@@ -548,7 +548,7 @@ export function PeopleCard({ branchId }: { branchId: string | null }) {
           setEmail(''); setName('');
           list.reload();
           if (r.emailed) toast(`${t('inviteEmailed')}: ${email}`);
-          else { toast(`${t('invite')} ✓`); setErr(`${t('inviteNotEmailed')} (${r.email_error ?? ''})`); }
+          else { toast(`${t('invite')} ✓`); setErr(`${t('inviteNotEmailed')} (${say(r.email_error ?? '')})`); }
         } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
       }}>
         <div>

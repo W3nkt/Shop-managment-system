@@ -3,7 +3,7 @@
 import type {
   ActivityArea, ActivityPage, Availability, PriceRules, Bill, Branch, BranchCompare, DayRange, BranchDetail, Person, Role, CodParcel, Courier, Dashboard, Device, DeviceSale, Gadget, GadgetMove,
   GadgetReceipt, StockReceipt, StockTransfer, GadgetSale, GadgetOnlineSale, ParcelPhoto, ParcelPhotoKind, ThbQuote, Me, NewGadget, NewProduct, NewPurchase, OnlineSale, OpenClaim, Period, Product, SaleRow, StoreSale,
-  Supplier, WarrantyCheck, IncomingStock,
+  Supplier, WarrantyCheck, IncomingStock, ReceiptPrinter, PrintJob,
 } from './types';
 import type { DeviceStatus } from './statuses';
 
@@ -13,7 +13,8 @@ export class ApiError extends Error {
   }
 }
 
-export function createApi(baseUrl: string, getToken: () => Promise<string | null>) {
+/** say: puts an error into the person's language (errorText). */
+export function createApi(baseUrl: string, getToken: () => Promise<string | null>, say: (message: string) => string = (m) => m) {
   async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     const token = await getToken();
     const res = await fetch(`${baseUrl}/api/v1${path}`, {
@@ -23,9 +24,9 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
         ...(token ? { authorization: `Bearer ${token}` } : {}),
         ...(init.headers ?? {}),
       },
-    });
+    }).catch((e: Error) => { throw new ApiError(0, say(e.message)); });
     const body = (await res.json().catch(() => ({}))) as { error?: string };
-    if (!res.ok) throw new ApiError(res.status, body.error ?? res.statusText);
+    if (!res.ok) throw new ApiError(res.status, say(body.error ?? res.statusText));
     return body as T;
   }
   const post = <T>(path: string, data: unknown) => call<T>(path, { method: 'POST', body: JSON.stringify(data) });
@@ -71,6 +72,16 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     /** The activity log (super admin only). before: the last_id of the oldest entry already shown. */
     activity: (q: { from?: string; to?: string; branch?: string | null; user?: string | null; area?: ActivityArea | null; before?: number | null }) =>
       call<ActivityPage>(`/activity${qs({ from: q.from, to: q.to, branch: q.branch, user: q.user, area: q.area, before: q.before ? String(q.before) : null })}`),
+    /** Wi-Fi receipt printers: your branch's (every branch's for the super admin). */
+    receiptPrinters: () => call<{ printers: ReceiptPrinter[] }>('/printers'),
+    /** Admins: a branch's printer, its address on the Wi-Fi. */
+    saveReceiptPrinter: (branchId: string, data: { name: string; host: string }) => post<{ ok: true }>(`/printers/${branchId}`, data),
+    removeReceiptPrinter: (branchId: string) => call<{ ok: true }>(`/printers/${branchId}`, { method: 'DELETE' }),
+    /** Admins: a new key for the branch's computer; the computer before it stops printing. */
+    pairReceiptPrinter: (branchId: string) => post<{ token: string }>(`/printers/${branchId}/pair`, {}),
+    /** Through the branch's computer. data: ESC/POS bytes in base64. */
+    printReceipt: (branchId: string, data: string) => post<{ job_id: string }>(`/printers/${branchId}/print`, { data }),
+    printJob: (jobId: string) => call<PrintJob>(`/print-jobs/${jobId}`),
     /** Web push: the server's public key, and this browser's address for the signed-in person. */
     pushKey: () => call<{ key: string | null }>('/push/key'),
     pushSubscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string }; lang: string }) => post<{ ok: true }>('/push/subscribe', sub),

@@ -285,7 +285,7 @@ export const GUIDES: Guide[] = [
       { at: { key: 'reserveOrder', in: '.switch-row' }, text: '{reserveOrder}: ລູກຄ້າຈອງໄວ້ ແຕ່ຍັງບໍ່ສົ່ງ. ເຄື່ອງຢູ່ຮ້ານເປັນ {reserved}, ຂາຍໃຫ້ຄົນອື່ນບໍ່ໄດ້.' },
       { at: { key: 'courier', in: '.line-section' }, text: 'ເລືອກ {courier}.' },
       { at: { key: 'buyerPhone', in: '.field' }, text: 'ໃສ່ {buyerPhone} (ບັງຄັບ) ແລະ {buyerName}.' },
-      { at: { key: 'province', in: '.field' }, text: 'ເລືອກ {province}, {district} ແລະ ໃສ່ {courierBranch} ທີ່ລູກຄ້າໄປຮັບເຄື່ອງ. {trackingNo} ແລະ {courierFee} ບໍ່ບັງຄັບ.' },
+      { at: { key: 'province', in: '.field' }, text: 'ເລືອກ {province}, {district} ແລະ ໃສ່ {courierBranch} ທີ່ລູກຄ້າໄປຮັບເຄື່ອງ: ພິມຊື່ບາງສ່ວນ ແລ້ວເລືອກຈາກລາຍການທີ່ຂຶ້ນມາ. {trackingNo} ແລະ {courierFee} ບໍ່ບັງຄັບ.' },
       { at: sellButton, text: 'ແຕະປຸ່ມສົ່ງລຸ່ມສຸດ. ເຄື່ອງຈະເປັນ {st_out_for_delivery}. ຖ້າຈອງ: ປຸ່ມເປັນ {reserveBtn}; ເມື່ອພ້ອມສົ່ງ ແຕະ {shipNow} ໃນ {cod} ຫຼື {scan}. ລູກຄ້າຍົກເລີກ: {cancelReserve}, ເຄື່ອງກັບເຂົ້າ {st_in_stock}.' },
       { text: 'ຕໍ່ໄປ: ຖ່າຍ {parcelPhotos} ທີ່ແພັກແລ້ວ ແລະ ພິມ {printLabel} ຕິດພັດສະດຸ. ເບິ່ງຄູ່ມື COD.' },
     ],
@@ -307,7 +307,7 @@ export const GUIDES: Guide[] = [
       { tab: 'scan', at: imeiBox, text: 'ເປີດເຄື່ອງທີ່ຂາຍແລ້ວ ດ້ວຍ IMEI ຫຼື ເລກບິນ.' },
       { at: { key: 'printReceipt' }, tap: true, text: 'ແຕະ {printReceipt}. ຂາຍອອນລາຍ: {printLabel} ສຳລັບຕິດພັດສະດຸ.' },
       { at: { key: 'paperSize', in: '.row' }, text: 'ເລືອກ {paperSize} ໃຫ້ກົງກັບເຄື່ອງພິມ.' },
-      { at: { key: 'print' }, text: 'ແຕະ {print}. ເຄື່ອງພິມ Bluetooth: ເລືອກໃນ {choosePrinter} (ໃຊ້ Chrome ໃນ Android). {saveImage}: ບັນທຶກເປັນຮູບເພື່ອສົ່ງໃຫ້ລູກຄ້າທາງ WhatsApp.' },
+      { at: { key: 'print' }, text: 'ແຕະ {print}. ສາຂາທີ່ມີ {receiptPrinter} ຜ່ານ Wi-Fi: ໃບບິນອອກມາເລີຍ. ເຄື່ອງພິມ Bluetooth: ເລືອກໃນ {choosePrinter} (ໃຊ້ Chrome ໃນ Android). {saveImage}: ບັນທຶກເປັນຮູບເພື່ອສົ່ງໃຫ້ລູກຄ້າທາງ WhatsApp.' },
       { text: 'ລຸ່ມໃບບິນມີບ່ອນ {signCustomer} ແລະ {signSeller}. ໃບບິນທີ່ພິມ: ໃຫ້ລູກຄ້າ ແລະ ຜູ້ຂາຍເຊັນທັງສອງ.' },
     ],
   },
@@ -392,6 +392,16 @@ export const GUIDES: Guide[] = [
       { at: { key: 'superAdmin', in: 'button' }, tap: true, text: 'ແຕະບັດ {superAdmin}.' },
       { at: { key: 'invitePerson', in: 'form' }, text: 'ໃສ່ {email} ແລ້ວແຕະ {invite}. ຜູ້ດູແລສູງສຸດເຫັນທຸກສາຂາ ແລະ ຕົ້ນທຶນ: ເຊີນສະເພາະຄົນທີ່ໄວ້ໃຈ. ເຂົາຕ້ອງຕັ້ງການຢືນຢັນ 2 ຂັ້ນຕອນ ເມື່ອເຂົ້າເທື່ອທຳອິດ.' },
       { text: '{mainAdmin}: ເຈົ້າຂອງຮ້ານ, ບໍ່ມີໃຜລຶບອອກໄດ້. ຜູ້ດູແລສູງສຸດຄົນອື່ນ ລຶບອອກໄດ້ ລວມທັງລຶບຕົວເອງ (ທ່ານຈະອອກຈາກລະບົບ).' },
+    ],
+  },
+  {
+    id: 'printer', chapter: 'manage', roles: ADMINS,
+    title: 'ຕັ້ງຄ່າເຄື່ອງພິມໃບບິນ',
+    intro: 'ຕັ້ງເທື່ອດຽວຕໍ່ສາຂາ. ພິມໄດ້ຈາກແອັບ Touvang Shop ໃນ iPad ແລະ iPhone ທີ່ໃຊ້ Wi-Fi ດຽວກັບເຄື່ອງພິມ.',
+    steps: [
+      { tab: 'settings', at: { key: 'receiptPrinter' }, tap: true, text: 'ແຕະ {receiptPrinter}.' },
+      { at: { key: 'rpAddress', in: '.field' }, text: 'ໃສ່ {rpAddress} ຂອງເຄື່ອງພິມ ແລ້ວແຕະ {save}. ວິທີເບິ່ງ: ປິດເຄື່ອງພິມ, ກົດ FEED ຄ້າງໄວ້ ແລ້ວເປີດເຄື່ອງ. ເບິ່ງແຖວ WIFI IP. ເຄື່ອງພິມທີ່ໃຊ້ສາຍ USB: ເລືອກ {rpUsb} ແລ້ວເຮັດຕາມຂັ້ນຕອນໃນໜ້ານີ້.' },
+      { text: 'ໃນແອັບ, ແຕະ {rpTestPrint}. ເທື່ອທຳອິດ iPad ຈະຖາມເລື່ອງ Local Network: ແຕະ **Allow**.' },
     ],
   },
   {
@@ -486,6 +496,11 @@ export const FIXES: Fix[] = [
   { roles: ALL, problem: 'ລູກຄ້າຈອງແລ້ວ ຂໍຍົກເລີກ', fix: [
     'ເປີດ ຂາຍ & COD ຫຼື ສະແກນເຄື່ອງ, ແຕະ ຍົກເລີກການຈອງ. ເຄື່ອງກັບເຂົ້າສາງພ້ອມຂາຍ.',
     'ເງິນມັດຈຳ (ຫຼື ເງິນໂອນຄົບ): ຕອນຍົກເລີກ ໃສ່ % ທີ່ຮ້ານຫັກ (ເຊັ່ນ 15, 30, 50 ຫຼື 100%). ສ່ວນທີ່ຫັກ ນັບເຂົ້າລາຍຮັບມື້ນັ້ນ, ສ່ວນທີ່ເຫຼືອ ຄືນໃຫ້ລູກຄ້າ. ໃສ່ 0 ເພື່ອຄືນທັງໝົດ.',
+  ] },
+  { roles: ALL, problem: 'ເຄື່ອງພິມໃບບິນ Wi-Fi ບໍ່ພິມ', fix: [
+    'ໃຊ້ແອັບ Touvang Shop, ບໍ່ແມ່ນ Safari. ກວດວ່າ iPad ແລະ ເຄື່ອງພິມໃຊ້ Wi-Fi ດຽວກັນ.',
+    'ໃນ Settings ຂອງ iPad → Privacy & Security → Local Network: ເປີດ Touvang Shop.',
+    'ປິດເຄື່ອງພິມ, ກົດ FEED ຄ້າງໄວ້ ແລ້ວເປີດ ເພື່ອພິມລາຍລະອຽດ. WIFI IP ຕ້ອງກົງກັບໃນ ການຕັ້ງຄ່າ → ເຄື່ອງພິມໃບບິນ.',
   ] },
   { roles: ALL, problem: 'ຊອກບໍ່ພົບເຄື່ອງພິມ Bluetooth', fix: [
     'ໃຊ້ Chrome ໃນໂທລະສັບ Android. Safari ແລະ iPhone ຍັງບໍ່ຮອງຮັບ Bluetooth ຈາກເວັບ: ໃຊ້ ບັນທຶກຮູບ ແທນ.',

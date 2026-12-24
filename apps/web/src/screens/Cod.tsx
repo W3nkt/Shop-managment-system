@@ -120,7 +120,7 @@ export function CodScreen() {
                   act(async () => {
                     const r = await api.recordSettlement({ courier_id: courier!, amount: Number(amount.replace(/\D/g, '')), delivery_ids: picked });
                     setPicked([]); setAmount('');
-                    if (r.difference !== 0) throw new Error(`${t('completed')} · difference ${formatKip(r.difference)}`);
+                    if (r.difference !== 0) throw new Error(`${t('completed')} · ${t('difference')} ${formatKip(r.difference)}`);
                   }, `${t('completed')} ✓`);
                 }}>
                   <CardHead icon={Banknote} title={t('recordTransfer')} subtitle={`${t('expected')}: ${formatKip(expected)}`} />

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Bluetooth, BluetoothSearching, ImageDown, Phone, Printer, ReceiptText, ShieldCheck, Sticker } from 'lucide-react';
-import { formatKip, formatThb, placeLabel, type Bill, type DeviceSale } from '@stock/shared';
+import { Bluetooth, BluetoothSearching, ImageDown, LoaderCircle, Phone, Printer, ReceiptText, ShieldCheck, Sticker, UserRound, Usb, Wifi } from 'lucide-react';
+import { formatKip, formatThb, placeLabel, type Bill, type DeviceSale, type ReceiptPrinter } from '@stock/shared';
 import { dateTime, fullDate, SHOP_FILE, SHOP_NAME, useApp } from '../lib/app';
 import { billUrl, padBill, phoneUrl, warrantyLabel } from '../lib/bill';
 import { printElement } from '../lib/print';
@@ -8,6 +8,10 @@ import { applePhone, billCanvas, billPicture, savePicture, touchScreen } from '.
 import {
   escposRaster, hasBluetooth, knownPrinters, lastPrinterName, pickPrinter, ROLL_DOTS, sendToPrinter, type BtDevice,
 } from '../lib/btprinter';
+import { api } from '../lib/supabase';
+import { inApp } from '../lib/nativeapp';
+import { lastWifiPrinter, onUsb, printOnWifi, rememberWifiPrinter, waysTo, type Way } from '../lib/wifiprinter';
+import { printProblem } from './ReceiptPrinter';
 import { conditionKey } from '../lib/status';
 import { Alert, Modal, Segmented, toast } from '../components/ui';
 import { CourierLogo } from '../components/CourierLogo';
@@ -90,8 +94,50 @@ export function PrintModal({ open, onClose, sale, start = 'receipt' }: {
   };
 
   const printSystem = () => { if (paperRef.current) printElement(paperRef.current, paper.w, paper.h, fileName); };
-  // A phone first shows its Bluetooth printers; a computer goes straight to its print window.
-  const print = () => (touchScreen() ? setChooser(true) : printSystem());
+
+  // The branch's Wi-Fi printer, when it has one: Print goes straight to it. The
+  // super admin has every branch's: the one this device used last, or the only one.
+  const [wifi, setWifi] = useState<ReceiptPrinter[]>([]);
+  const [wifiBusy, setWifiBusy] = useState(false);
+  const [wifiErr, setWifiErr] = useState('');
+  useEffect(() => {
+    if (!open) return;
+    setWifiErr('');
+    let live = true;
+    // No list (offline, or not set up): the other printers still work.
+    api.receiptPrinters().then((r) => { if (live) setWifi(r.printers); }, () => { if (live) setWifi([]); });
+    return () => { live = false; };
+  }, [open]);
+  const dots = ROLL_DOTS[paper.id];
+  const last = lastWifiPrinter();
+  const mine = wifi.length === 1 ? wifi[0] : wifi.find((p) => p.branch_id === last);
+
+  const way = mine && dots ? waysTo(mine)[0] : undefined;
+
+  const printWifi = async (p: ReceiptPrinter, by: Way) => {
+    const el = paperRef.current;
+    if (!el || !dots || wifiBusy) return;
+    setWifiErr('');
+    setWifiBusy(true);
+    try {
+      await printOnWifi(p, await billCanvas(el, dots), by);
+      rememberWifiPrinter(p.branch_id);
+      toast(t('btPrinted').replace('{name}', p.name));
+      setChooser(false);
+    } catch (e) {
+      setWifiErr(printProblem(e, t));
+    } finally {
+      setWifiBusy(false);
+    }
+  };
+
+  // Without a way to a Wi-Fi printer: a phone shows its choices, and a computer
+  // goes straight to its print window.
+  const print = () => {
+    if (mine && way) void printWifi(mine, way);
+    else if (touchScreen() || inApp() || wifi.length > 0) setChooser(true);
+    else printSystem();
+  };
 
   const pickPaper = (id: string) => {
     localStorage.setItem(paperKey(shown), id);
@@ -108,8 +154,8 @@ export function PrintModal({ open, onClose, sale, start = 'receipt' }: {
           <button type="button" className="btn" onClick={saveImage} disabled={saving} aria-busy={saving}>
             <ImageDown size={18} /> {t('saveImage')}
           </button>
-          <button type="button" className="btn primary grow" onClick={print}>
-            <Printer size={18} /> {t('print')} · {shown === 'receipt' ? t('receiptTab') : t('labelTab')}
+          <button type="button" className="btn primary grow" onClick={print} disabled={wifiBusy} aria-busy={wifiBusy}>
+            {wifiBusy ? <LoaderCircle size={18} className="spin" /> : <Printer size={18} />} {t('print')} · {shown === 'receipt' ? t('receiptTab') : t('labelTab')}
           </button>
         </>
       }>
@@ -130,20 +176,28 @@ export function PrintModal({ open, onClose, sale, start = 'receipt' }: {
           {shown === 'receipt' ? <Receipt sale={sale} /> : <ParcelLabel sale={sale} />}
         </div>
       </PaperStage>
-      <p className="field-hint">{t('printHint')}</p>
+      {wifiErr && !chooser && <Alert>{wifiErr}</Alert>}
+      {mine && way ? (
+        <div className="row gap-s wrap">
+          <span className="field-hint" style={{ margin: 0 }}>{onUsb(mine) ? <Usb size={14} aria-hidden /> : <Wifi size={14} aria-hidden />} {t('rpPrintsOn').replace('{name}', mine.name)}</span>
+          <button type="button" className="btn ghost sm" onClick={() => setChooser(true)} disabled={wifiBusy}>{t('otherPrinters')}</button>
+        </div>
+      ) : !inApp() && <p className="field-hint">{t('printHint')}</p>}
     </Modal>
     {/* Beside the print window, not in it: closing this one must leave that one open. */}
     <PrinterChooser open={open && chooser} onClose={() => setChooser(false)} paperId={paper.id}
       paper={() => paperRef.current} saving={saving} onSave={saveImage}
+      wifi={wifi} wifiBusy={wifiBusy} wifiErr={wifiErr} onWifi={(p, by) => void printWifi(p, by)}
       onOther={() => { setChooser(false); printSystem(); }} />
     </>
   );
 }
 
-/** A phone's printers: Bluetooth thermal and pocket printers, then the system's own (AirPrint, Wi-Fi, PDF). */
-function PrinterChooser({ open, onClose, paperId, paper, saving, onSave, onOther }: {
+/** The printers: the branch's on its Wi-Fi, Bluetooth thermal and pocket printers, then the system's own (AirPrint, Wi-Fi, PDF). */
+function PrinterChooser({ open, onClose, paperId, paper, saving, onSave, onOther, wifi, wifiBusy, wifiErr, onWifi }: {
   open: boolean; onClose: () => void; paperId: string; paper: () => HTMLElement | null;
   saving: boolean; onSave: () => void; onOther: () => void;
+  wifi: ReceiptPrinter[]; wifiBusy: boolean; wifiErr: string; onWifi: (p: ReceiptPrinter, by: Way) => void;
 }) {
   const { t } = useApp();
   const [list, setList] = useState<BtDevice[]>([]);
@@ -161,7 +215,7 @@ function PrinterChooser({ open, onClose, paperId, paper, saving, onSave, onOther
 
   const printTo = async (device: BtDevice) => {
     const el = paper();
-    if (!el || !dots || job) return;
+    if (!el || !dots || job || wifiBusy) return;
     const name = device.name || t('btUnnamed');
     setErr('');
     setJob({ id: device.id, name, p: 0 });
@@ -194,10 +248,30 @@ function PrinterChooser({ open, onClose, paperId, paper, saving, onSave, onOther
   };
 
   return (
-    <Modal open={open} onClose={() => { if (!job) onClose(); }} size="sm" icon={Printer} title={t('choosePrinter')}>
+    <Modal open={open} onClose={() => { if (!job && !wifiBusy) onClose(); }} size="sm" icon={Printer} title={t('choosePrinter')}>
       <div className="printers">
-        <span className="field-label">{t('btPrinters')}</span>
-        {!bt ? <Alert tone="info">{t('btUnsupported')}</Alert>
+        {inApp() && !wifi.length && <Alert tone="info">{t('rpNone')}</Alert>}
+        {wifi.length > 0 && (
+          <>
+            <span className="field-label">{t('receiptPrinter')}</span>
+            {wifi.flatMap((p) => waysTo(p).map((by) => (
+              <button key={p.branch_id + by} type="button" className="printer-opt" onClick={() => onWifi(p, by)}
+                disabled={!dots || wifiBusy || !!job} aria-busy={wifiBusy}>
+                <span className="printer-ico">{onUsb(p) ? <Usb size={18} /> : <Wifi size={18} />}</span>
+                <span className="grow">
+                  <b>{p.name}</b>
+                  <small>{wifiBusy ? t('btPrinting') : `${p.branch_name} · ${by === 'direct' ? t('rpDirect') : t('rpViaComputer')}`}</small>
+                </span>
+              </button>
+            )))}
+            {!wifi.some((p) => waysTo(p).length) ? <p className="field-hint">{t(wifi.every(onUsb) ? 'rpUsbNeed' : 'rpNeedWay')}</p>
+              : !dots ? <p className="field-hint">{t('rpPaperOnly')}</p> : null}
+            {wifiErr && <Alert>{wifiErr}</Alert>}
+            <hr className="divider" />
+          </>
+        )}
+        {!inApp() && <span className="field-label">{t('btPrinters')}</span>}
+        {inApp() ? null : !bt ? <Alert tone="info">{t('btUnsupported')}</Alert>
           : !dots ? <Alert tone="info">{t('btPaperOnly')}</Alert>
           : (
             <>
@@ -226,11 +300,15 @@ function PrinterChooser({ open, onClose, paperId, paper, saving, onSave, onOther
               <p className="field-hint">{t('btHint')}</p>
             </>
           )}
-        <hr className="divider" />
-        <button type="button" className="printer-opt" onClick={onOther} disabled={!!job}>
-          <span className="printer-ico"><Printer size={18} /></span>
-          <span className="grow"><b>{t('otherPrinters')}</b><small>{t('otherPrintersHint')}</small></span>
-        </button>
+        {!inApp() && (
+          <>
+            <hr className="divider" />
+            <button type="button" className="printer-opt" onClick={onOther} disabled={!!job}>
+              <span className="printer-ico"><Printer size={18} /></span>
+              <span className="grow"><b>{t('otherPrinters')}</b><small>{t('otherPrintersHint')}</small></span>
+            </button>
+          </>
+        )}
         <button type="button" className="printer-opt" onClick={onSave} disabled={saving || !!job} aria-busy={saving}>
           <span className="printer-ico"><ImageDown size={18} /></span>
           <span className="grow"><b>{t('saveImage')}</b><small>{t('saveImageHint')}</small></span>
@@ -267,6 +345,25 @@ function PaperStage({ watch, children }: { watch: string; children: ReactNode })
   );
 }
 
+/**
+ * PAID, or COD while the courier still has to collect. A COD bill printed again
+ * after the buyer took the parcel is paid; a returned or cancelled one is neither.
+ */
+export function stampOf(sale: Bill): 'PAID' | 'COD' | null {
+  if (sale.refunded_at || sale.delivery_status === 'failed' || sale.delivery_status === 'returning') return null;
+  return sale.payment_type === 'cod' && (sale.cod_amount ?? 0) > 0 && !sale.sold_at ? 'COD' : 'PAID';
+}
+
+// A thermal printer has only black and white, so the watermark is made of small black
+// dots: grey to the eye, and the text over it stays easy to read. A picture of its
+// own (not inline SVG), so that copies of the paper keep its pattern.
+const watermark = (word: string) => `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="220" viewBox="0 0 300 220">'
+  + '<defs><pattern id="d" width="4.6" height="4.6" patternUnits="userSpaceOnUse" patternTransform="rotate(28)"><rect width="1.7" height="1.7"/></pattern></defs>'
+  + '<g transform="rotate(-28 150 110)"><rect x="22" y="62" width="256" height="96" rx="14" fill="none" stroke="url(#d)" stroke-width="7"/>'
+  + `<text x="150" y="137" text-anchor="middle" textLength="${word.length > 3 ? 222 : 180}" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="76" fill="url(#d)">${word}</text></g></svg>`,
+)}`;
+
 /** The bill: what was sold, for how much, and the phone's warranty, with its QR code. */
 export function Receipt({ sale }: { sale: Bill }) {
   const { t, lang } = useApp();
@@ -282,8 +379,10 @@ export function Receipt({ sale }: { sale: Bill }) {
     phone.battery_health != null ? `${t('batteryShort')} ${phone.battery_health}%` : null,
   ].filter(Boolean).join(' · ') : '';
   const lines = linesOf(sale);
+  const stamp = stampOf(sale);
   return (
     <div className="rc">
+      {stamp && <img className="rc-mark" src={watermark(stamp)} alt={stamp} />}
       <header className="rc-head">
         <LogoMono className="rc-logo" />
         <div className="rc-shop">{SHOP_NAME}</div>
@@ -368,17 +467,14 @@ export function Receipt({ sale }: { sale: Bill }) {
 }
 
 /**
- * The sticker on the parcel, for the courier. In Lao and English whatever the
- * app's language. It names no model, so the box does not advertise an iPhone.
+ * The sticker on the parcel, for the courier. In Lao whatever the app's
+ * language, with the courier's name as it is written in the app. It names no model, so the box does not advertise an iPhone.
  */
 export function ParcelLabel({ sale }: { sale: Bill }) {
   const cod = sale.payment_type === 'cod' && (sale.cod_amount ?? 0) > 0;
   const phone = isPhone(sale);
   // Gadgets that go in the box (a failed parcel's are back in stock).
   const extra = linesOf(sale).filter((g) => !g.refunded_at || g.sold_at).reduce((a, g) => a + g.qty, 0);
-  const acc = `${extra} accessor${extra === 1 ? 'y' : 'ies'}`;
-  const lo = placeLabel(sale.province, sale.district, 'lo');
-  const en = placeLabel(sale.province, sale.district, 'en');
   return (
     <div className="lb">
       <div className="lb-top">
@@ -387,32 +483,30 @@ export function ParcelLabel({ sale }: { sale: Bill }) {
           <b>{sale.courier}</b>
         </div>
         {cod ? (
-          <div className="lb-cod"><span>ເກັບເງິນປາຍທາງ · COD</span><b>{formatKip(sale.cod_amount ?? 0)}</b></div>
+          <div className="lb-cod"><span>ເກັບເງິນປາຍທາງ</span><b>{formatKip(sale.cod_amount ?? 0)}</b></div>
         ) : (
-          <div className="lb-paid"><b>ຈ່າຍແລ້ວ · PAID</b><span>ບໍ່ຕ້ອງເກັບເງິນ · Do not collect</span></div>
+          <div className="lb-paid"><b>ຈ່າຍແລ້ວ</b><span>ບໍ່ຕ້ອງເກັບເງິນ</span></div>
         )}
       </div>
       <section className="lb-to">
-        <div className="lb-tag">ຜູ້ຮັບ · To</div>
+        <div className="lb-tag">ຜູ້ຮັບ</div>
         {sale.receiver_name && <div className="lb-name">{sale.receiver_name}</div>}
         <div className="lb-phone">{sale.receiver_phone}</div>
-        {sale.courier_branch && <div className="lb-branch">ສາຂາ · Branch: <b>{sale.courier_branch}</b></div>}
-        <div className="lb-place">{lo}</div>
-        {en !== lo && <div className="lb-place-en">{en}</div>}
+        {sale.courier_branch && <div className="lb-branch">ສາຂາ: <b>{sale.courier_branch.replace(/^ສາຂາ[\s.:]*(?=\S)/, '')}</b></div>}
+        <div className="lb-place">{placeLabel(sale.province, sale.district, 'lo')}</div>
       </section>
       <section className="lb-from">
-        <div className="lb-tag">ຜູ້ສົ່ງ · From</div>
-        <div><b>{SHOP_NAME}</b> · {sale.branch_name}{sale.branch_phone ? ` · ${sale.branch_phone}` : ''}</div>
+        <div className="lb-tag">ຜູ້ສົ່ງ</div>
+        <div className="lb-line"><UserRound aria-hidden /><span><b>{SHOP_NAME}</b><br />{sale.branch_name}</span></div>
+        {sale.branch_phone && <div className="lb-line lb-tel"><Phone aria-hidden /><b>{sale.branch_phone}</b></div>}
         {sale.branch_address && <div className="lb-small">{sale.branch_address}</div>}
       </section>
       <footer className="lb-foot">
         <div className="grow">
-          <div>ເລກບິນ · Bill <b className="lb-mono">{padBill(sale.bill_no)}</b> · {new Date(sale.created_at).toLocaleDateString('en-GB', { timeZone: 'Asia/Vientiane' })}</div>
+          <div>ເລກບິນ <b className="lb-mono">{padBill(sale.bill_no)}</b> · {new Date(sale.created_at).toLocaleDateString('en-GB', { timeZone: 'Asia/Vientiane' })}</div>
           {sale.tracking_no && <div className="lb-track">{sale.tracking_no}</div>}
           <div className="lb-fragile">
-            {!phone ? `${extra} × ອຸປະກອນເສີມ · ລະວັງແຕກ — ${acc} · Fragile`
-              : extra > 0 ? `1 × ໂທລະສັບ + ${extra} × ອຸປະກອນເສີມ · ລະວັງແຕກ — 1 phone + ${acc} · Fragile`
-              : '1 × ໂທລະສັບ · ລະວັງແຕກ — 1 phone · Fragile'}
+            {[phone && '1 × ໂທລະສັບ', extra > 0 && `${extra} × ອຸປະກອນເສີມ`].filter(Boolean).join(' + ')} · ລະວັງແຕກ
           </div>
         </div>
         {phone ? <Qr value={phoneUrl(sale.imei)} size="20mm" label={sale.imei} /> : <Qr value={billUrl(sale.bill_code)} size="20mm" label={sale.bill_code} />}

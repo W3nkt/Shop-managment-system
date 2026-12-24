@@ -16,6 +16,9 @@ export interface InviteEmail {
 
 const SHOP = 'Touvang Shop';
 const LOGO = 'https://touvangshop.com/apple-touch-icon.png';
+/** The iPhone and iPad app: TestFlight itself, then the shop's app in it. */
+const TESTFLIGHT_URL = 'https://apps.apple.com/app/testflight/id899247664';
+const APP_URL = 'https://testflight.apple.com/join/4kWfevmr';
 const DEVELOPER_URL = 'https://jongkalab.com/';
 const INK = '#0D1217';
 const LIME = '#A3E635';
@@ -56,6 +59,10 @@ export function inviteHtml(m: InviteEmail): string {
                 <td style="padding:10px 0;border-bottom:1px solid #E5E7EB;color:#6B7280;font-size:13px;width:42%;vertical-align:top;">${labelLo}<br><span style="font-size:12px;">${labelEn}</span></td>
                 <td style="padding:10px 0;border-bottom:1px solid #E5E7EB;color:${INK};font-size:15px;font-weight:600;vertical-align:top;">${value}</td>
               </tr>`;
+  const steps = (list: string[][]) => list.map(([lo, en], i) => `<tr>
+                  <td style="width:30px;vertical-align:top;padding:6px 0;"><div style="width:22px;height:22px;border-radius:11px;background:${INK};color:${LIME};font-size:12px;font-weight:700;text-align:center;line-height:22px;">${i + 1}</div></td>
+                  <td style="vertical-align:top;padding:6px 0;color:#374151;font-size:14px;line-height:1.55;">${lo}<br><span style="color:#6B7280;font-size:13px;">${en}</span></td>
+                </tr>`).join('');
   return `<!DOCTYPE html>
 <html lang="lo">
 <head>
@@ -116,19 +123,33 @@ export function inviteHtml(m: InviteEmail): string {
 
               <p style="margin:24px 0 8px;color:${INK};font-size:14px;font-weight:700;">ວິທີເຂົ້າລະບົບ · How to sign in</p>
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-                ${[
+                ${steps([
                   ['ກົດປຸ່ມຂ້າງເທິງ (ອີເມວຂອງທ່ານຖືກໃສ່ໃຫ້ແລ້ວ).', 'Tap the button above (your email is filled in).'],
                   ['ກົດ "ສົ່ງລະຫັດ": ພວກເຮົາຈະສົ່ງລະຫັດໄປທີ່ອີເມວນີ້.', 'Tap “Send code”: we email a sign-in code to this address.'],
                   ['ໃສ່ລະຫັດ ແລ້ວທ່ານກໍ່ເຂົ້າໃຊ້ໄດ້. ບໍ່ຕ້ອງມີລະຫັດຜ່ານ.', 'Type the code and you are in. No password needed.'],
-                ].map(([lo, en], i) => `<tr>
-                  <td style="width:30px;vertical-align:top;padding:6px 0;"><div style="width:22px;height:22px;border-radius:11px;background:${INK};color:${LIME};font-size:12px;font-weight:700;text-align:center;line-height:22px;">${i + 1}</div></td>
-                  <td style="vertical-align:top;padding:6px 0;color:#374151;font-size:14px;line-height:1.55;">${lo}<br><span style="color:#6B7280;font-size:13px;">${en}</span></td>
-                </tr>`).join('')}
+                ])}
+              </table>
+
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:28px 0 0;background:#F8FAFC;border:1px solid #E5E7EB;border-radius:14px;">
+                <tr>
+                  <td style="padding:20px;">
+                    <p style="margin:0 0 8px;color:${INK};font-size:14px;font-weight:700;">ແອັບສຳລັບ iPhone ແລະ iPad · App for iPhone and iPad</p>
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                ${steps([
+                  [`ຕິດຕັ້ງ <a href="${TESTFLIGHT_URL}" style="color:#4D7C0F;">TestFlight</a> ຂອງ Apple ກ່ອນ (ຟຣີ).`, 'First install Apple’s free TestFlight app.'],
+                  ['ກົດປຸ່ມລຸ່ມນີ້ໃນ iPhone ຫຼື iPad ແລ້ວກົດ Accept ແລະ Install.', 'Tap the button below on your iPhone or iPad, then Accept and Install.'],
+                  ['ເປີດແອັບ ແລ້ວເຂົ້າລະບົບດ້ວຍອີເມວນີ້.', 'Open the app and sign in with this email address.'],
+                ])}
+                    </table>
+                    <p style="margin:14px 0 4px;text-align:center;"><a href="${APP_URL}" style="display:inline-block;background:${INK};color:#FFFFFF;text-decoration:none;font-size:15px;font-weight:700;line-height:1.3;padding:13px 28px;border-radius:12px;">ດາວໂຫຼດແອັບ · Get the app</a></p>
+                  </td>
+                </tr>
               </table>
 
               <p style="margin:24px 0 0;color:#6B7280;font-size:12px;line-height:1.6;">
                 ຖ້າປຸ່ມບໍ່ເຮັດວຽກ, ເປີດລິ້ງນີ້ · If the button does not work, open this link:<br>
-                <a href="${esc(link)}" style="color:#4D7C0F;word-break:break-all;">${esc(link)}</a>
+                ເຂົ້າສູ່ລະບົບ · Sign in: <a href="${esc(link)}" style="color:#4D7C0F;word-break:break-all;">${esc(link)}</a><br>
+                ແອັບ · App: <a href="${APP_URL}" style="color:#4D7C0F;word-break:break-all;">${APP_URL}</a>
               </p>
             </td>
           </tr>
@@ -164,6 +185,11 @@ export function inviteText(m: InviteEmail): string {
     `ເຂົ້າສູ່ລະບົບ · Sign in: ${link}`,
     'ໃສ່ລະຫັດທີ່ພວກເຮົາສົ່ງໄປອີເມວນີ້. ບໍ່ຕ້ອງມີລະຫັດຜ່ານ.',
     'Type the code we email to this address. No password needed.',
+    '',
+    'ແອັບສຳລັບ iPhone ແລະ iPad · App for iPhone and iPad',
+    `1. ຕິດຕັ້ງ TestFlight · Install TestFlight: ${TESTFLIGHT_URL}`,
+    `2. ດາວໂຫຼດແອັບ · Get the app: ${APP_URL}`,
+    '3. ເຂົ້າລະບົບດ້ວຍອີເມວນີ້ · Sign in with this email address.',
     '',
     `${SHOP} · Developed by Jongka Lab (${DEVELOPER_URL})`,
   ].join('\n');

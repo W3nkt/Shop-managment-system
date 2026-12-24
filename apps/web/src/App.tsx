@@ -46,7 +46,7 @@ export function App() {
       <div className="center-screen">
         <div className="col gap" style={{ maxWidth: 380 }}>
           <Alert>{error}</Alert>
-          <button className="btn" onClick={() => supabase.auth.signOut()}><LogOut size={18} /> Sign out</button>
+          <button className="btn" onClick={() => supabase.auth.signOut()}><LogOut size={18} /> ອອກຈາກລະບົບ · Sign out</button>
         </div>
       </div>
     );

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Copy, KeyRound, LoaderCircle, LogOut, ShieldCheck } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { say, supabase } from '../lib/supabase';
 
 // The super admin's second sign-in step: a 6-digit code from an authenticator
 // app (Google Authenticator, Microsoft Authenticator, 1Password…). The database
@@ -26,7 +26,7 @@ export function MfaGate({ email, onDone }: { email: string; onDone: () => Promis
     started.current = true;
     (async () => {
       const list = await supabase.auth.mfa.listFactors();
-      if (list.error) return setStep({ kind: 'failed', message: list.error.message });
+      if (list.error) return setStep({ kind: 'failed', message: say(list.error.message) });
       const ready = list.data.totp.find((f) => f.status === 'verified');
       if (ready) return setStep({ kind: 'verify', factorId: ready.id });
       // A set-up that was never finished: start again with a new key.
@@ -34,9 +34,9 @@ export function MfaGate({ email, onDone }: { email: string; onDone: () => Promis
         await supabase.auth.mfa.unenroll({ factorId: f.id });
       }
       const r = await supabase.auth.mfa.enroll({ factorType: 'totp', issuer: 'Touvang Shop' });
-      if (r.error) return setStep({ kind: 'failed', message: r.error.message });
+      if (r.error) return setStep({ kind: 'failed', message: say(r.error.message) });
       setStep({ kind: 'enroll', factorId: r.data.id, qr: r.data.totp.qr_code, secret: r.data.totp.secret });
-    })().catch((e: Error) => setStep({ kind: 'failed', message: e.message }));
+    })().catch((e: Error) => setStep({ kind: 'failed', message: say(e.message) }));
   }, []);
 
   async function confirm(e: React.FormEvent) {
@@ -48,7 +48,7 @@ export function MfaGate({ email, onDone }: { email: string; onDone: () => Promis
     if (error) {
       setBusy(false);
       setCode('');
-      return setError(error.message);
+      return setError(say(error.message));
     }
     await onDone().catch((x: Error) => setError(x.message));
     setBusy(false);

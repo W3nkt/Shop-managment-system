@@ -4,7 +4,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   isValidImei, normalizeImei, DEVICE_STATUSES, GADGET_CATEGORIES, findDistrict, findProvince, formatKip, parseBcelThb, type BcelThb,
-  type DeviceStatus, type GadgetCategory, PUSH_SERVICE, sendPush, type PushTarget, type VapidKeys,
+  type DeviceStatus, type GadgetCategory, PUSH_SERVICE, sendPush, EXPO_ADDRESS, sendExpo, type AppMessage, type PushTarget, type VapidKeys,
 } from '@stock/shared';
 import { sendInviteEmail } from './invite-email';
 
@@ -942,11 +942,66 @@ const PUSH_KEY = /^[A-Za-z0-9_-]{87}$/;
 const PUSH_AUTH = /^[A-Za-z0-9_-]{22}$/;
 type Lang = 'lo' | 'en';
 
+// ---- the branch's receipt printer. The app prints on it directly; the print jobs here are for
+// the helper on a shop computer, which talks to the database itself, with its own token.
+const printerFail = (c: Context, e: { code?: string; message: string }) => { const f = fail(e); return c.json(f.body, f.status); };
+
+app.get('/printers', async (c) => {
+  const r = await rpc(c.var.db, 'receipt_printers_list');
+  return r.error ? printerFail(c, r.error) : c.json({ printers: r.data });
+});
+
+app.post('/printers/:branch', async (c) => {
+  const branch = c.req.param('branch');
+  const b = await c.req.json<{ name?: unknown; host?: unknown }>();
+  const name = typeof b.name === 'string' ? b.name.trim() : '';
+  if (!UUID.test(branch)) return c.json(bad('not found').body, 400);
+  if (!name || name.length > 60) return c.json(bad('the printer needs a name').body, 400);
+  const r = await rpc(c.var.db, 'save_receipt_printer', { p_branch: branch, p_name: name, p_host: String(b.host ?? '').trim() });
+  return r.error ? printerFail(c, r.error) : c.json({ ok: true });
+});
+
+app.delete('/printers/:branch', async (c) => {
+  const branch = c.req.param('branch');
+  if (!UUID.test(branch)) return c.json(bad('not found').body, 400);
+  const r = await rpc(c.var.db, 'remove_receipt_printer', { p_branch: branch });
+  return r.error ? printerFail(c, r.error) : c.json({ ok: true });
+});
+
+app.post('/printers/:branch/pair', async (c) => {
+  const branch = c.req.param('branch');
+  if (!UUID.test(branch)) return c.json(bad('not found').body, 400);
+  const r = await rpc<string>(c.var.db, 'pair_receipt_printer', { p_branch: branch });
+  return r.error ? printerFail(c, r.error) : c.json({ token: r.data });
+});
+
+app.post('/printers/:branch/print', async (c) => {
+  const branch = c.req.param('branch');
+  const b = await c.req.json<{ data?: unknown }>();
+  if (!UUID.test(branch) || typeof b.data !== 'string') return c.json(bad('this receipt cannot be printed').body, 400);
+  const r = await rpc<string>(c.var.db, 'print_receipt', { p_branch: branch, p_data: b.data });
+  return r.error ? printerFail(c, r.error) : c.json({ job_id: r.data });
+});
+
+app.get('/print-jobs/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID.test(id)) return c.json(bad('not found').body, 400);
+  const r = await rpc(c.var.db, 'print_job_status', { p_job: id });
+  return r.error ? printerFail(c, r.error) : c.json(r.data);
+});
+
 app.get('/push/key', (c) => c.json({ key: vapidOf(c.env) ? c.env.VAPID_PUBLIC_KEY : null }));
 
 // This browser gets notifications for the signed-in person.
 app.post('/push/subscribe', async (c) => {
   const b = await c.req.json<{ endpoint?: string; keys?: { p256dh?: string; auth?: string }; lang?: string }>();
+  // The iPad and iPhone app: its push token, no keys.
+  if (b.endpoint?.startsWith('expo:')) {
+    if (!EXPO_ADDRESS.test(b.endpoint)) return c.json(bad('this app cannot get notifications').body, 400);
+    const r = await rpc(c.var.db, 'save_push_subscription', { p_endpoint: b.endpoint, p_p256dh: '', p_auth: '', p_lang: b.lang === 'en' ? 'en' : 'lo' });
+    if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+    return c.json({ ok: true });
+  }
   const key = b.keys?.p256dh?.replace(/=+$/, '');
   const secret = b.keys?.auth?.replace(/=+$/, '');
   if (!b.endpoint || !PUSH_SERVICE.test(b.endpoint) || b.endpoint.length > 1024 || !key || !PUSH_KEY.test(key) || !secret || !PUSH_AUTH.test(secret)) {
@@ -981,11 +1036,20 @@ app.post('/push/test', async (c) => {
   return c.json({ sent: ok.length, failed: (r.data?.length ?? 0) - ok.length });
 });
 
-/** Send to each browser at once; says which got it and which are gone for good. */
-async function pushAll<T extends PushTarget>(targets: T[], message: (t: T) => unknown, vapid: VapidKeys, opts?: { topic?: string; urgency?: 'normal' | 'high' }) {
+/** Send to each browser and app at once; says which got it and which are gone for good. */
+async function pushAll<T extends PushTarget>(targets: T[], message: (t: T) => AppMessage, vapid: VapidKeys, opts?: { topic?: string; urgency?: 'normal' | 'high' }) {
   const ok: T[] = [];
   const gone: string[] = [];
-  await Promise.all(targets.map(async (t) => {
+  const apps = targets.filter((t) => EXPO_ADDRESS.test(t.endpoint));
+  const toApps = async () => {
+    const r = await sendExpo(apps.map((t) => ({ endpoint: t.endpoint, message: message(t) })));
+    apps.forEach((t, i) => {
+      if (r[i] === 'ok') ok.push(t);
+      else if (r[i] === 'gone') gone.push(t.endpoint);
+      else console.error('push', 'expo', r[i]);
+    });
+  };
+  await Promise.all([toApps(), ...targets.filter((t) => !apps.includes(t)).map(async (t) => {
     try {
       const status = await sendPush(t, message(t), vapid, opts);
       if (status >= 200 && status < 300) ok.push(t);
@@ -994,7 +1058,7 @@ async function pushAll<T extends PushTarget>(targets: T[], message: (t: T) => un
     } catch (e) {
       console.error('push', e);
     }
-  }));
+  })]);
   return { ok, gone };
 }
 

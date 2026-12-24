@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Bell, BellOff, BellRing, CircleCheck, LoaderCircle, Send } from 'lucide-react';
 import { api } from '../lib/supabase';
 import { useApp } from '../lib/app';
+import { appHasPush, inApp } from '../lib/nativeapp';
 import { disablePush, enablePush, pushState, type PushState } from '../lib/push';
 import { Badge, CardHead, toast } from './ui';
 
@@ -30,10 +31,11 @@ export function PushCard() {
     <section className="card">
       <CardHead icon={Bell} tone="warn" title={t('notifications')} subtitle={t('notifHint')}
         actions={state === 'on' ? <Badge tone="success" icon={CircleCheck}>{t('notifOn')}</Badge> : undefined} />
-      {state === null ? null
+      {inApp() && !appHasPush() ? <p className="small muted">{t('notifInApp')}</p>
+        : state === null ? null
         : state === 'needs-install' ? <p className="small muted">{t('notifInstallIos')}</p>
         : state === 'unsupported' ? <p className="small muted">{t('notifUnsupported')}</p>
-        : state === 'denied' ? <p className="small t-warn">{t('notifDenied')}</p>
+        : state === 'denied' ? <p className="small t-warn">{t(inApp() ? 'notifDeniedApp' : 'notifDenied')}</p>
         : (
           <>
             <p className="small muted">{me.role === 'super_admin' ? t('notifWhoAll') : t('notifWhoBranch')}</p>

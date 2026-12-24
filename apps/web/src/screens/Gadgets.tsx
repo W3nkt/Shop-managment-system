@@ -1301,7 +1301,7 @@ export function SellGadgets() {
         <>
           <CourierPicker couriers={couriers} loaded={loaded} value={ship.courierId} onChange={(id) => setShip({ ...ship, courierId: id })} error={show('courier')} />
           <BuyerFields ship={ship} onChange={setShip} online show={show} />
-          <AddressFields ship={ship} onChange={setShip} show={show} />
+          <AddressFields ship={ship} courier={courier} onChange={setShip} show={show} />
           <Switch checked={hold} onChange={setHold} label={t('reserveOrder')} hint={t('reserveHint')} />
         </>
       )}

@@ -170,7 +170,7 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
 
       {online && <CourierPicker couriers={couriers} loaded={loaded} value={ship.courierId} onChange={(id) => setShip({ ...ship, courierId: id })} error={show('courier')} />}
       <BuyerFields ship={ship} onChange={setShip} online={online} show={show} />
-      {online && <AddressFields ship={ship} onChange={setShip} show={show} />}
+      {online && <AddressFields ship={ship} courier={courier} onChange={setShip} show={show} />}
 
       {err && <Alert>{err}</Alert>}
       <div className="sell-foot">
