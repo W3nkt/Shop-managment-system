@@ -351,7 +351,7 @@ function CodCard({ d }: { d: Dashboard }) {
       ) : (
         <div className="donut-row tight">
           <Donut slices={slices} size={136} center={{ value: total, label: t('parcels') }} />
-          <Legend slices={slices} onPick={() => navigate('cod')} />
+          <Legend slices={slices} onPick={(k) => navigate('cod', k === 'on_the_way' ? 'delivering' : k === 'with_buyer' || k === 'late' ? 'waiting' : 'sales')} />
         </div>
       )}
       {owed > 0 && (

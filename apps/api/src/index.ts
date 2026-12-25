@@ -1116,7 +1116,7 @@ function lateMessage(d: LateDevice) {
   if (n > 5) lines.push(lo ? `ແລະ ອີກ ${n - 5} ພັດສະດຸ` : `and ${n - 5} more`);
   const head = lo ? 'ຜູ້ຊື້ໄດ້ຮັບເຄື່ອງແລ້ວ ແຕ່ COD ຍັງບໍ່ສຳເລັດ. ກະລຸນາແຊັດຫາຂົນສົ່ງ.'
                   : 'The buyer has the parcel but the COD is not settled. Please chat with the courier.';
-  return { title, body: [head, ...lines].join('\n'), url: '/#/cod', tag: 'late-cod' };
+  return { title, body: [head, ...lines].join('\n'), url: '/#/cod/waiting', tag: 'late-cod' };
 }
 
 async function alertLateCod(env: Env) {

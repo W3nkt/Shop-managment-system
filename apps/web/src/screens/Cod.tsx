@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Banknote, ChevronDown, CircleCheck, Clock, Hash, MapPin, MessageCircle, PackageOpen, ReceiptText, Search, Send, Tag,
   Truck, TriangleExclamationPoint, Wallet,
@@ -14,11 +14,11 @@ import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { CourierLogo } from '../components/CourierLogo';
 import { PhoneArt } from '../components/PhoneArt';
 import { GadgetIcon } from './Gadgets';
-import { SalesList } from './Sales';
+import { SalesList, isOut, saleTotal } from './Sales';
 import { CancelOrderButton } from '../components/CancelOrder';
 
 type View = 'reserved' | 'delivering' | 'waiting' | 'sales';
-const VIEWS: View[] = ['reserved', 'delivering', 'waiting', 'sales'];
+const VIEWS: View[] = ['sales', 'delivering', 'waiting', 'reserved'];
 const PAGE = 10;
 
 /** A deposit paid before, with what the courier still collects. */
@@ -133,13 +133,14 @@ export function CodScreen({ param }: { param: string | null }) {
   const delivering = parcels.filter((p) => p.status === 'out_for_delivery');
   const waiting = parcels.filter((p) => p.status === 'received_by_buyer');
   const late = waiting.filter((p) => p.late).length;
+  // Today's orders, COD ones too: the card's number and its total are of these same sales.
+  // The list also has returned sales, crossed out: in neither.
+  const shopDay = (d: string | Date) => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Vientiane' });
+  const soldToday = today.data?.sales.filter((s) => !isOut(s) && shopDay(s.created_at) === shopDay(new Date()));
   const cod = (list: CodParcel[]) => formatKip(list.reduce((a, p) => a + p.cod_amount, 0));
 
-  // Opened without a list: the first with something to do. Chosen once, so a list
-  // that empties while someone works in it does not jump to another.
-  const first = useRef<View | null>(null);
-  if (data && !first.current) first.current = waiting.length ? 'waiting' : delivering.length ? 'delivering' : reserved.length ? 'reserved' : 'sales';
-  const view: View | null = param?.startsWith('sold:') ? 'sales' : VIEWS.find((v) => v === param) ?? first.current;
+  // Opened without a list: the sales.
+  const view: View = param?.startsWith('sold:') ? 'sales' : VIEWS.find((v) => v === param) ?? 'sales';
   const tile = (v: View) => ({ active: view === v, onClick: () => navigate('cod', v) });
 
   const act: Act = async (fn, ok) => {
@@ -153,14 +154,15 @@ export function CodScreen({ param }: { param: string | null }) {
       {error && <Alert>{error}</Alert>}
       {err && <Alert>{err}</Alert>}
       <div className="stats cod-tiles">
-        <Stat icon={Tag} tone="info" label={t('reserved')} value={reserved.length} foot={<span>{t('codRest')} {cod(reserved)}</span>} {...tile('reserved')} />
+        <Stat icon={ReceiptText} tone="accent" label={`${t('salesLog')} · ${t('today')}`} value={soldToday?.length ?? '–'}
+          foot={soldToday && <span>{t('total')} {formatKip(soldToday.reduce((a, s) => a + saleTotal(s), 0))}</span>} {...tile('sales')} />
         <Stat icon={Truck} tone="violet" label={t('delivering')} value={delivering.length} foot={<span>{t('payCod')} {cod(delivering)}</span>} {...tile('delivering')} />
         <Stat icon={late ? TriangleExclamationPoint : Wallet} tone={late ? 'danger' : 'warn'} label={t('waitingCod')} value={waiting.length}
           foot={<><span>{cod(waiting)}</span>{late > 0 && <Badge tone="danger">{late} {t('late')}</Badge>}</>} {...tile('waiting')} />
-        <Stat icon={ReceiptText} tone="accent" label={`${t('salesLog')} · ${t('today')}`} value={today.data?.sales.length ?? '–'} {...tile('sales')} />
+        <Stat icon={Tag} tone="info" label={t('reserved')} value={reserved.length} foot={<span>{t('codRest')} {cod(reserved)}</span>} {...tile('reserved')} />
       </div>
       {view === 'sales' ? <SalesList key={param ?? ''} param={param} />
-        : !view || !data ? !error && <Skeleton rows={3} height={80} />
+        : !data ? !error && <Skeleton rows={3} height={80} />
         : view === 'waiting' ? <WaitingCard key="waiting" waiting={waiting} onDone={reload} onError={setErr} />
         : view === 'delivering' ? <DeliveringCard key="delivering" list={delivering} act={act} reload={reload} />
         : <ReservedCard key="reserved" list={reserved} act={act} reload={reload} />}

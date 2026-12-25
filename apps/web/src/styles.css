@@ -1217,7 +1217,7 @@ html:lang(lo) .paper { line-height: 1.5; }
 .lb-courier { display: flex; align-items: center; gap: 2.5mm; min-width: 0; font-size: 17px; font-weight: 800; line-height: 1.15; }
 .lb-courier .courier-logo { box-shadow: none; filter: grayscale(1) contrast(1.25); }
 .lb-cod { flex-shrink: 0; padding: 1.5mm 3mm; border-radius: 1.5mm; background: #000; color: #fff; text-align: right; }
-.lb-cod span { display: block; font-size: 10px; font-weight: 700; }
+.lb-cod span { display: block; font-size: 24px; font-weight: 900; letter-spacing: 0.06em; line-height: 1; }
 .lb-cod b { display: block; font-size: 21px; font-weight: 900; white-space: nowrap; line-height: 1.15; }
 .lb-paid { flex-shrink: 0; padding: 1.5mm 3mm; border: 2px dashed #000; border-radius: 1.5mm; text-align: right; }
 .lb-paid b { display: block; font-size: 16px; font-weight: 900; }
@@ -1241,6 +1241,7 @@ html:lang(lo) .paper { line-height: 1.5; }
 .paper-100x100 .lb-top, .paper-100x100 .lb-to, .paper-100x100 .lb-from, .paper-100x100 .lb-foot { padding: 1.5mm 2.5mm; }
 .paper-100x100 .lb-courier { font-size: 14px; }
 .paper-100x100 .lb-courier .courier-logo { width: 30px; height: 30px; }
+.paper-100x100 .lb-cod span { font-size: 20px; }
 .paper-100x100 .lb-cod b { font-size: 17px; }
 .paper-100x100 .lb-paid b { font-size: 14px; }
 .paper-100x100 .lb-tag { margin-bottom: 1mm; padding-bottom: 0.5mm; font-size: 9.5px; }
@@ -1270,7 +1271,8 @@ html:lang(lo) .paper { line-height: 1.5; }
 .paper-roll80 .lb-cod, .paper-roll80 .lb-paid { padding: 0.8mm 2mm; text-align: center; line-height: 1.25; }
 .paper-roll80 .lb-cod b { font-size: 18px; }
 .paper-roll80 .lb-paid b { font-size: 14px; }
-.paper-roll80 .lb-paid span, .paper-roll80 .lb-cod span { display: block; font-size: 11px; }
+.paper-roll80 .lb-paid span { display: block; font-size: 11px; }
+.paper-roll80 .lb-cod span { font-size: 22px; }
 .paper-roll80 .lb-to { display: block; }
 .paper-roll80 .lb-tag { margin: 0; padding: 0; border: 0; font-size: 11px; }
 .paper-roll80 .lb-to .lb-tag { float: right; margin-left: 2mm; }

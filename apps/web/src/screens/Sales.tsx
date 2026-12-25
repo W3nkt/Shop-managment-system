@@ -20,6 +20,10 @@ const STATE: Record<SaleState, { tone: Tone; icon: typeof CircleCheck; label: 's
   failed: { tone: 'danger', icon: PackageX, label: 'deliveryFailedShort' },
 };
 
+/** What a sale is worth: the phone with the gadgets on its bill (a gadget bill's price is its gadgets). */
+export const saleTotal = (s: SaleRow) => s.price + (s.kind !== 'gadgets' ? s.gadget_total ?? 0 : 0);
+export const isOut = (s: SaleRow) => s.state === 'returned' || s.state === 'failed';
+
 type SalesFilter = 'all' | 'sold' | 'store' | 'online' | 'out';
 const PAGE = 10;
 
@@ -47,7 +51,7 @@ export function SalesList({ param }: { param?: string | null }) {
   useEffect(() => setPage(0), [filter, period, branch, picked?.from, picked?.to]);
 
   const sales = data?.sales ?? [];
-  const out = (s: SaleRow) => s.state === 'returned' || s.state === 'failed';
+  const out = isOut;
   const online = (s: SaleRow) => s.channel !== 'walk_in';
   const match: Record<Exclude<SalesFilter, 'sold'>, (s: SaleRow) => boolean> = { all: () => true, store: (s) => !online(s), online, out };
   const shown = filter === 'sold' ? soldList.data?.sales ?? [] : sales.filter(match[filter]);
@@ -117,7 +121,7 @@ export function SalesList({ param }: { param?: string | null }) {
                       {out(s) && s.return_fee ? <span className="small t-success ellipsis">{t('feeKept')} {formatKip(s.return_fee, phone)}</span> : null}
                     </span>
                     <span className="col sale-amount">
-                      <b className={out(s) ? 'tnum struck' : 'tnum'}>{formatKip(s.price + (s.kind !== 'gadgets' ? s.gadget_total ?? 0 : 0), phone)}</b>
+                      <b className={out(s) ? 'tnum struck' : 'tnum'}>{formatKip(saleTotal(s), phone)}</b>
                       {s.pay_currency === 'THB' && s.paid_thb != null && <span className="small accent tnum">{formatThb(s.paid_thb)}</span>}
                       <Badge tone={st.tone} icon={st.icon}>{t(st.label)}</Badge>
                     </span>

@@ -483,7 +483,7 @@ export function ParcelLabel({ sale }: { sale: Bill }) {
           <b>{sale.courier}</b>
         </div>
         {cod ? (
-          <div className="lb-cod"><span>ເກັບເງິນປາຍທາງ</span><b>{formatKip(sale.cod_amount ?? 0)}</b></div>
+          <div className="lb-cod"><span>COD</span><b>{formatKip(sale.cod_amount ?? 0)}</b></div>
         ) : (
           <div className="lb-paid"><b>ຈ່າຍແລ້ວ</b><span>ບໍ່ຕ້ອງເກັບເງິນ</span></div>
         )}
