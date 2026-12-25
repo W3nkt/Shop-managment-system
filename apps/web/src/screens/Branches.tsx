@@ -6,6 +6,7 @@ import {
   type LucideIcon, type LucideProps,
 } from 'lucide-react';
 import { formatKip, type BranchDetail, type Person, type Role } from '@stock/shared';
+import { waNumber } from '../lib/whatsapp';
 import { api, say, supabase } from '../lib/supabase';
 import { useApp, useLoad } from '../lib/app';
 import {
@@ -21,14 +22,6 @@ const MapPicker = lazy(() => import('../components/MapPicker'));
 const reformat = (s: string) => (s.replace(/\D/g, '') ? Number(s.replace(/\D/g, '')).toLocaleString('en-US') : '');
 const digits = (s: string) => Number(s.replace(/\D/g, '')) || 0;
 
-/** WhatsApp wants the number with the country code: 020… in Laos becomes 85620…. */
-function waNumber(s: string) {
-  const d = s.replace(/\D/g, '');
-  if (!d) return null;
-  if (d.startsWith('00')) return d.slice(2);
-  if (d.startsWith('0')) return `856${d.slice(1)}`;
-  return d;
-}
 const withHttps = (s: string) => (!s.trim() ? null : /^https?:\/\//i.test(s.trim()) ? s.trim() : `https://${s.trim()}`);
 
 /** Facebook's "f", drawn here because the icon set has no brand marks. */

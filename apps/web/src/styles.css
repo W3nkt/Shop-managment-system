@@ -298,7 +298,7 @@ html:lang(lo) .side-label { text-transform: none; letter-spacing: 0; font-size: 
 .btn.sm { min-height: 34px; padding: 0 12px; font-size: 13px; border-radius: 9px; gap: 6px; }
 .btn.lg { min-height: 50px; font-size: 15px; border-radius: 12px; }
 .btn.block { width: 100%; }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+.btn:disabled, .btn[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; transform: none; }
 .icon-btn {
   position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0;
   border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--text-2); text-decoration: none;
@@ -910,6 +910,87 @@ html:lang(lo) .table th { text-transform: none; letter-spacing: 0; font-size: 12
 .parcel input[type='checkbox'] { width: 20px; height: 20px; accent-color: var(--primary); flex-shrink: 0; }
 label.parcel { cursor: pointer; }
 .parcel { margin: 0 -18px; padding-left: 18px; padding-right: 18px; }
+/* Parcels: one short row each, in a box of its own; a tap opens it. */
+.parcel-search { box-shadow: none; }
+.parcel-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.parcel-item { min-width: 0; border: 1px solid var(--border); border-radius: 14px; }
+.parcel-item.is-open { border-color: var(--primary); }
+.parcel-item.is-late { box-shadow: inset 3px 0 0 var(--danger); }
+.parcel-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; width: 100%; padding: 10px 14px;
+  background: none; border: 0; border-radius: 13px; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.parcel-row:hover { background: var(--surface-2); }
+.parcel-row.has-tick { grid-template-columns: auto auto minmax(0, 1fr); }
+.parcel-row input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--primary); }
+.parcel-art { width: 40px; height: 50px; display: grid; place-items: center; }
+.parcel-what { display: flex; flex-direction: column; min-width: 0; line-height: 1.4; }
+.parcel-to { display: flex; align-items: center; gap: 10px; min-width: 0; grid-column: 1 / -1; }
+.parcel-to svg { vertical-align: -1px; }
+.parcel-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; grid-column: 1 / -1; }
+.parcel-chevron { grid-column: 3; grid-row: 1; color: var(--muted); transition: transform 0.15s; }
+.is-open .parcel-chevron { transform: rotate(180deg); }
+.parcel-open { display: flex; flex-direction: column; gap: 14px; padding: 12px 14px 14px; border-top: 1px dashed var(--border); }
+.parcel-open .parcel-actions.reserve-ship { flex: none; }
+/* Packed → on the way → with the buyer → completed: a line through four dots. */
+.parcel-steps { list-style: none; margin: 4px 0 2px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.parcel-steps li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 0 4px; text-align: center; font-size: 13px; line-height: 1.35; }
+.parcel-steps li + li::before { content: ''; position: absolute; top: 55px; right: 50%; width: 100%; height: 3px; background: var(--border-strong); }
+.parcel-steps li.is-done + li::before, .parcel-steps li.is-now::before { background: var(--success); }
+.step-when { display: flex; flex-direction: column; justify-content: flex-end; height: 34px; font-size: 12px; line-height: 17px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.parcel-steps .pp-row { justify-content: center; margin-top: 6px; }
+.step-dot { position: relative; z-index: 1; width: 35px; height: 35px; margin-bottom: 3px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 2px solid var(--border-strong); color: var(--muted); }
+.is-done > .step-dot { background: var(--success); border-color: var(--success); color: #fff; }
+.is-now > .step-dot { border-color: var(--violet); background: var(--violet); color: var(--on-violet); }
+.parcel-steps .is-next b { color: var(--muted); font-weight: 600; }
+.step-note { font-size: 12px; color: var(--muted); }
+/* On a phone: icons and photos only, the icon is a button. */
+.parcel-steps.is-small li { padding: 0 2px; }
+.parcel-steps.is-small li + li::before { top: 21px; }
+.parcel-steps.is-small .step-dot { width: 44px; height: 44px; padding: 0; cursor: pointer; }
+.parcel-steps.is-small .step-dot[aria-expanded='true'] { box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--primary); }
+@media (max-width: 359px) { .parcel-steps.is-small :is(.pp-thumb, .pp-add) { width: 48px; height: 48px; } }
+.step-tell { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); text-align: center; font-size: 14px; }
+.step-tell span { display: block; font-size: 13px; color: var(--muted); }
+.parcel-actions.is-center { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.parcel-actions.is-center .hide-sm { display: inline !important; }
+.parcel-line { display: flex; align-items: center; gap: 4px; padding-right: 10px; }
+.parcel-line .parcel-row { flex: 1; min-width: 0; }
+@media (min-width: 760px) {
+  .parcel-row { grid-template-columns: auto minmax(0, 1.1fr) minmax(0, 1.2fr) minmax(0, 0.9fr) auto; }
+  .parcel-row.has-tick { grid-template-columns: auto auto minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.1fr); }
+  .parcel-to, .parcel-badges { grid-column: auto; }
+  .parcel-chevron { grid-column: 5; }
+}
+.parcel-tel { white-space: nowrap; }
+.cod-tiles .stat-label { white-space: normal; line-height: 1.3; }
+/* On a phone the tiles are short, so the list starts high on the screen. */
+@media (max-width: 640px) {
+  .cod-tiles { gap: 8px; }
+  .cod-tiles .stat { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px; padding: 10px 12px; }
+  .cod-tiles .stat-top { gap: 8px; }
+  .cod-tiles .stat-value { font-size: 20px; }
+  .cod-tiles .stat-foot { grid-column: 1 / -1; padding-top: 4px; }
+  .cod-tiles .stat-foot > span:not(.badge) { display: none; }
+  .cod-tiles .stat-foot:not(:has(.badge)) { display: none; }
+}
+/* The courier's transfer, in reach however long the list of parcels is. */
+.settle-bar {
+  position: sticky; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 5; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px;
+  padding: 14px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: 0 8px 28px rgba(15, 23, 42, 0.18);
+}
+.settle-bar .btn.primary { flex: 1 0 auto; }
+.settle-sum { display: flex; flex-direction: column; flex: 1 1 200px; min-width: 0; }
+.settle-bar .field { flex: 1 1 200px; min-width: 0; }
+@media (max-width: 640px) {
+  .settle-bar { gap: 8px; padding: 10px 12px; }
+  .settle-sum { flex: 1 1 100%; }
+  .settle-bar .field { flex: 1 1 130px; }
+  .settle-bar .btn { padding-left: 10px; padding-right: 10px; }
+}
+@media (min-width: 900px) { .settle-bar { bottom: 16px; } }
+/* A phone on its side is too low to keep it in view: it would hide the list. */
+@media (max-height: 480px) { .settle-bar { position: static; } }
 .parcel.is-late { box-shadow: inset 3px 0 0 var(--danger); }
 
 .phone-link { display: inline-flex; align-items: center; gap: 4px; color: var(--text-2); text-decoration: none; font-size: 12.5px; }
@@ -1452,6 +1533,8 @@ html:lang(lo) .paper { line-height: 1.5; }
 .pp-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .pp-title { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; font-weight: 650; color: var(--text-2); }
 .pp-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.pp-item { position: relative; display: inline-flex; }
+.pp-del { position: absolute; top: -8px; right: -8px; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border-radius: 50%; border: 2px solid var(--surface); background: var(--danger); color: #fff; cursor: pointer; }
 .pp-thumb, .pp-add { width: 58px; height: 58px; border-radius: 10px; flex-shrink: 0; }
 .pp-add { display: grid; place-items: center; border: 1.5px dashed var(--border-strong); background: var(--surface-2); color: var(--muted); cursor: pointer; transition: color .15s, border-color .15s; }
 .pp-add:hover:not(:disabled) { color: var(--primary-text); border-color: var(--primary); }
@@ -1805,6 +1888,14 @@ html:lang(lo) .paper { line-height: 1.5; }
 .parcel-actions.reserve-ship { flex: 1 1 100%; min-width: 0; align-items: flex-end; }
 .reserve-ship .field { flex: 1 1 180px; min-width: 0; }
 .reserve-ship .btn.sm { min-height: 44px; }
+/* In an open parcel on a phone: buttons a thumb can hit, each with its name. */
+@media (max-width: 640px) {
+  .parcel-open .btn.sm { min-height: 44px; }
+  .parcel-open .reserve-ship .field { flex: 1 1 100%; }
+  .parcel-open .reserve-ship .btn { flex: 1 1 auto; }
+  .parcel-open .reserve-ship .hide-sm { display: inline !important; }
+  .parcel-line .icon-btn { align-self: flex-start; width: 44px; height: 44px; margin: 14px -6px 0 0; }
+}
 
 /* ---------------------------------------------------------------- warning dialog */
 .confirm-inner { align-items: center; text-align: center; padding: 30px 22px 22px; }
@@ -1812,6 +1903,8 @@ html:lang(lo) .paper { line-height: 1.5; }
   border-radius: 50%; background: var(--danger-soft); color: var(--danger); box-shadow: 0 0 0 8px color-mix(in srgb, var(--danger-soft) 55%, transparent); }
 .confirm-icon::after { content: ''; position: absolute; inset: -8px; border-radius: 50%; border: 2px solid var(--danger); opacity: 0;
   animation: confirm-ring 1.5s ease-out 0.2s 2; }
+.confirm-icon.is-primary { background: var(--success-soft); color: var(--success); box-shadow: 0 0 0 8px color-mix(in srgb, var(--success-soft) 55%, transparent); }
+.confirm-icon.is-primary::after { border-color: var(--success); }
 @keyframes confirm-ring { from { opacity: 0.45; transform: scale(0.92); } to { opacity: 0; transform: scale(1.3); } }
 .confirm-inner h2 { font-size: 19px; font-weight: 750; line-height: 1.35; letter-spacing: -0.01em; }
 .confirm-msg { margin-top: 8px; max-width: 36ch; color: var(--muted); font-size: 14px; line-height: 1.6; }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CalendarRange, ChevronLeft, ChevronRight, CircleCheck, PackageX, ReceiptText, Tag, Truck, Undo2, Wallet } from 'lucide-react';
 import { formatKip, formatThb, placeLabel, type DayRange, type Period, type SaleRow, type SaleState } from '@stock/shared';
 import { api } from '../lib/supabase';
@@ -42,9 +42,7 @@ export function SalesList({ param }: { param?: string | null }) {
   const onlySold = filter === 'sold';
   const soldList = useLoad(() => (onlySold ? api.sales(period, branch, picked, true) : Promise.resolve(null)),
     [onlySold, period, branch, picked?.from, picked?.to]);
-  const card = useRef<HTMLElement>(null);
   const ready = !!soldList.data;
-  useEffect(() => { if (asked && ready) card.current?.scrollIntoView({ block: 'start' }); }, [asked, ready]);
   const [page, setPage] = useState(0);
   useEffect(() => setPage(0), [filter, period, branch, picked?.from, picked?.to]);
 
@@ -64,7 +62,7 @@ export function SalesList({ param }: { param?: string | null }) {
   const filters: [SalesFilter, string][] = [['all', t('allStatuses')], ['sold', t('soldPhonesChip')], ['store', t('inStore')], ['online', t('online')], ['out', t('st_returned')]];
 
   return (
-    <section className="card sales-card" ref={card}>
+    <section className="card sales-card">
       <CardHead icon={ReceiptText} title={t('salesLog')} subtitle={t(onlySold ? 'soldPhonesHint' : 'salesLogHint')} actions={<Badge>{onlySold ? shown.length : sales.length}</Badge>} />
       <Segmented label={t('salesLog')} value={period} onChange={setPeriod} className="block period-seg"
         options={[

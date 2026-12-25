@@ -115,7 +115,7 @@ function Kpis({ d, money, cost, open }: { d: Dashboard; money: boolean; cost: bo
   );
   const late = (
     <Stat icon={TriangleExclamationPoint} tone={d.late_parcels ? 'danger' : 'neutral'} label={t('lateParcels')} value={d.late_parcels}
-      foot={d.late_parcels ? t('lateParcelsHint') : `${d.counts.waiting_cod} ${t('waitingCod')}`} onClick={() => navigate('cod')} />
+      foot={d.late_parcels ? t('lateParcelsHint') : `${d.counts.waiting_cod} ${t('waitingCod')}`} onClick={() => navigate('cod', 'waiting')} />
   );
   if (cost) {
     return (
@@ -149,7 +149,7 @@ function Kpis({ d, money, cost, open }: { d: Dashboard; money: boolean; cost: bo
     <div className="stats kpis">
       {sold}
       <Stat icon={PackageCheck} tone="success" label={t('readyToSell')} value={d.counts.ready} onClick={() => navigate('stock')} />
-      <Stat icon={Truck} tone="violet" label={t('delivering')} value={d.counts.delivering} onClick={() => navigate('cod')} />
+      <Stat icon={Truck} tone="violet" label={t('delivering')} value={d.counts.delivering} onClick={() => navigate('cod', 'delivering')} />
       {late}
     </div>
   );

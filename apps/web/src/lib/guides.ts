@@ -127,7 +127,7 @@ export const GUIDES: Guide[] = [
       { at: { key: 'phonesInStock', in: '.card' }, roles: SUPER, text: '{phonesInStock}: ຈຳນວນເຄື່ອງ ແລະ {stockValue} ຕາມຕົ້ນທຶນ.' },
       { at: { key: 'phonesInStock', in: '.card' }, roles: NOT_SUPER, text: '{phonesInStock}: ຈຳນວນເຄື່ອງໃນສາງ ຕາມສະຖານະ.' },
       { at: { key: 'bestSellers', in: '.card' }, text: '{bestSellers}: ລຸ້ນທີ່ຂາຍດີທີ່ສຸດໃນຊ່ວງນີ້.' },
-      { text: 'ລາຍການຂາຍທັງໝົດ ({salesLog}) ຍ້າຍໄປຢູ່ລຸ່ມສຸດຂອງໜ້າ {cod} ແລ້ວ.' },
+      { text: 'ລາຍການຂາຍທັງໝົດຢູ່ໃນໜ້າ {cod}: ແຕະກ່ອງ {salesLog}.' },
     ],
   },
   {
@@ -341,12 +341,12 @@ export const GUIDES: Guide[] = [
     title: 'ຕິດຕາມພັດສະດຸ ແລະ ເງິນ COD',
     intro: 'ພັດສະດຸ: ກຳລັງສົ່ງ → ລູກຄ້າໄດ້ຮັບ → ສຳເລັດ (ເມື່ອບັນທຶກເງິນໂອນ). ໂອນຄົບ ແລະ ມັດຈຳ ນັບເຂົ້າລາຍຮັບ ແລະ ກຳໄລ ທັນທີ; ເງິນ COD ນັບເມື່ອສຳເລັດເທົ່ານັ້ນ.',
     steps: [
-      { tab: 'cod', at: { sel: '.stats' }, text: 'ຕົວເລກເທິງສຸດ: {waitingCod}, {lateTitle}, {delivering} ແລະ {expected}.' },
-      { at: { key: 'reservedOrders', in: '.card' }, text: '{reservedOrders}: ລູກຄ້າຈ່າຍມັດຈຳແລ້ວ, ເຄື່ອງຍັງຢູ່ຮ້ານ. ພ້ອມສົ່ງ: ໃສ່ {trackingNo} (ບໍ່ບັງຄັບ) ແລ້ວແຕະ {shipNow}. ລູກຄ້າຍົກເລີກ: {cancelReserve}.' },
-      { at: { sel: '.parcel-actions' }, text: 'ພັດສະດຸທີ່ {delivering}: ເມື່ອລູກຄ້າໄດ້ຮັບແລ້ວ ແຕະ {markReceived}. ຕ້ອງມີ {parcelPhotos} ທີ່ແພັກແລ້ວກ່ອນ (ຖ່າຍໄດ້ໃນ {scan}). ສົ່ງບໍ່ໄດ້: {markFailed}.' },
-      { at: { key: 'waitingCod', in: '.card' }, text: '{waitingCod}: ລູກຄ້າໄດ້ຮັບແລ້ວ, ລໍຖ້າເງິນຈາກບໍລິສັດຂົນສົ່ງ. ເກີນ 2 ມື້ ຈະເປັນ {lateTitle}.' },
+      { tab: 'cod', at: { sel: '.stats' }, text: 'ແຕະກ່ອງເທິງສຸດເພື່ອເລືອກລາຍການ: {reserved}, {delivering}, {waitingCod} ຫຼື {salesLog}.' },
+      { tab: 'cod', param: 'reserved', at: { key: 'reservedOrders', in: '.card' }, text: '{reservedOrders}: ລູກຄ້າຈ່າຍມັດຈຳແລ້ວ, ເຄື່ອງຍັງຢູ່ຮ້ານ. ພ້ອມສົ່ງ: ແຕະພັດສະດຸ, ໃສ່ {trackingNo} (ບໍ່ບັງຄັບ) ແລ້ວແຕະ {shipNow}. ລູກຄ້າຍົກເລີກ: {cancelReserve}.' },
+      { tab: 'cod', param: 'delivering', at: { sel: '.parcel-list, .card' }, text: 'ພັດສະດຸທີ່ {delivering}: ແຕະພັດສະດຸເພື່ອເປີດ. ໃນໂທລະສັບ ແຕະໄອຄອນຂັ້ນຕອນເພື່ອເບິ່ງຊື່ ແລະ ວັນທີ. ເມື່ອລູກຄ້າໄດ້ຮັບແລ້ວ ແຕະ {receivedByBuyer}. ຕ້ອງມີຮູບຕອນແພັກແລ້ວ ຫຼື ຕອນກຳລັງສົ່ງກ່ອນ; ຮູບຂັ້ນຕອນອື່ນບໍ່ບັງຄັບ. ສົ່ງບໍ່ໄດ້: {markFailed}.' },
+      { tab: 'cod', param: 'waiting', at: { key: 'waitingCod', in: '.card' }, text: '{waitingCod}: ລູກຄ້າໄດ້ຮັບແລ້ວ, ລໍຖ້າເງິນຈາກບໍລິສັດຂົນສົ່ງ. ເກີນ 2 ມື້ ຈະເປັນ {lateTitle}.' },
       { at: { key: 'recordTransfer', in: '.card' }, text: 'ເມື່ອໄດ້ຮັບເງິນໂອນ: {pickParcels}, ໃສ່ {amountReceived} ແລ້ວແຕະ {save}. ພັດສະດຸເຫຼົ່ານັ້ນຈະສຳເລັດ ແລະ ນັບເຂົ້າລາຍຮັບ.' },
-      { at: { key: 'salesLog', in: '.card' }, text: '{salesLog} ຢູ່ລຸ່ມສຸດ: ທຸກບິນໃນຊ່ວງທີ່ເລືອກ, ໜ້າລະ 10 ລາຍການ. ແຕະ {pageNext} ຫຼື {pagePrev} ເພື່ອເບິ່ງໜ້າອື່ນ. ເຄື່ອງທີ່ລູກຄ້າສົ່ງຄືນຍັງຢູ່ໃນລາຍການ ແຕ່ບໍ່ນັບເຂົ້າລາຍຮັບ.' },
+      { tab: 'cod', param: 'sales', at: { key: 'salesLog', in: '.card' }, text: '{salesLog}: ທຸກບິນໃນຊ່ວງທີ່ເລືອກ, ໜ້າລະ 10 ລາຍການ. ແຕະ {pageNext} ຫຼື {pagePrev} ເພື່ອເບິ່ງໜ້າອື່ນ. ເຄື່ອງທີ່ລູກຄ້າສົ່ງຄືນຍັງຢູ່ໃນລາຍການ ແຕ່ບໍ່ນັບເຂົ້າລາຍຮັບ.' },
     ],
   },
 
@@ -475,7 +475,7 @@ export const FIXES: Fix[] = [
     'ຖ້າຊອກບໍ່ພົບ ຫຼື ເຄື່ອງ, IMEI, ວັນຂາຍ ບໍ່ກົງກັບບິນໃນມືລູກຄ້າ: ຢ່າຮັບ ແລະ ແຈ້ງຜູ້ດູແລ.',
   ] },
   { roles: ALL, problem: 'ແຕະ ໝາຍວ່າລູກຄ້າໄດ້ຮັບແລ້ວ ບໍ່ໄດ້', fix: [
-    'ຕ້ອງມີຮູບພັດສະດຸທີ່ແພັກແລ້ວກ່ອນ. ເປີດເຄື່ອງໃນ ສະແກນ, ຖ່າຍຮູບໃນ ຮູບພັດສະດຸ, ແລ້ວລອງອີກຄັ້ງ.',
+    'ຕ້ອງມີຮູບຕອນແພັກແລ້ວ ຫຼື ຕອນກຳລັງສົ່ງກ່ອນ. ເປີດເຄື່ອງໃນ ສະແກນ, ຖ່າຍຮູບໃນ ຮູບພັດສະດຸ, ແລ້ວລອງອີກຄັ້ງ.',
   ] },
   { roles: ALL, problem: 'ມີ COD ຊ້າ', fix: [
     'ໂທຫາບໍລິສັດຂົນສົ່ງ ເພື່ອຖາມເງິນໂອນ.',

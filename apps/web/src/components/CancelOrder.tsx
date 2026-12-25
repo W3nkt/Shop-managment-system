@@ -10,10 +10,10 @@ const QUICK = [15, 30, 50, 100] as const;
  * sending (a deposit, or the whole bill by bank transfer), the seller puts the
  * share the shop keeps, like a phone brought back; the rest goes back to the
  * buyer, and what is kept counts in revenue today. With nothing paid first
- * (COD only) it goes straight through, as before.
+ * (COD only) it only asks to confirm.
  */
-export function CancelOrderButton({ paid, reserved, busy, small, onConfirm }: {
-  paid: number; reserved: boolean; busy?: boolean; small?: boolean; onConfirm: (keepPct: number) => void;
+export function CancelOrderButton({ name, paid, reserved, busy, small, onConfirm }: {
+  name?: string; paid: number; reserved: boolean; busy?: boolean; small?: boolean; onConfirm: (keepPct: number) => void;
 }) {
   const { t } = useApp();
   const [open, setOpen] = useState(false);
@@ -28,15 +28,17 @@ export function CancelOrderButton({ paid, reserved, busy, small, onConfirm }: {
   return (
     <>
       <button type="button" className={`btn danger${small ? ' sm' : ''}`} disabled={busy}
-        onClick={() => { if (paid > 0) { setPct('0'); setOpen(true); } else onConfirm(0); }}>
+        onClick={() => { setPct('0'); setOpen(true); }}>
         <Icon size={size} /> <span className="hide-sm">{label}</span>
       </button>
-      <Modal open={open} onClose={() => setOpen(false)} title={label} icon={Icon} size="sm"
+      <Modal open={open} onClose={() => setOpen(false)} title={label} subtitle={name} icon={Icon} size="sm"
         footer={<>
           <button type="button" className="btn ghost" onClick={() => setOpen(false)}>{t('back')}</button>
           <button type="button" className="btn danger grow" disabled={!ok || busy} onClick={confirm}><Icon size={18} /> {label}</button>
         </>}>
         <form className="form" noValidate onSubmit={(e) => { e.preventDefault(); confirm(); }}>
+          <p className="muted" style={{ margin: 0 }}>{t(reserved ? 'cancelAsk' : 'failedAsk')}</p>
+          {paid > 0 && <>
           <div className="mini-stat"><span>{t('paidFirst')}</span><b><Kip value={paid} /></b></div>
           <Field label={`${t('shopKeeps')} (%)`} error={ok ? null : '0 – 100%'} hint={t('keepHint')}>
             <input inputMode="numeric" value={pct} autoComplete="off" aria-label={`${t('shopKeeps')} %`}
@@ -51,6 +53,7 @@ export function CancelOrderButton({ paid, reserved, busy, small, onConfirm }: {
             <div className="mini-stat"><span>{t('shopKeeps')} {ok ? n : 0}%</span><b className="t-success"><Kip value={kept} /></b></div>
             <div className="mini-stat"><span>{t('refundBuyer')}</span><b><Kip value={paid - kept} /></b></div>
           </div>
+          </>}
         </form>
       </Modal>
     </>

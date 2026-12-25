@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Banknote, Camera, Globe, HandCoins, Hash, Headphones, Info, LoaderCircle, MapPin, PackageCheck, Phone, Printer,
+  Banknote, Camera, Globe, HandCoins, Hash, Headphones, Info, LoaderCircle, MapPin, Phone, Printer,
   ReceiptText, Send, ShieldCheck, ShoppingBag, Sticker, Store, Tag, Truck, Undo2, UserRound, Wallet, } from 'lucide-react';
 import {
   formatKip, formatThb, placeLabel, seesMoney, type Currency, type DeviceSale, type PaymentType, type TextKey, type WarrantyState,
@@ -18,6 +18,7 @@ import {
   shipErrors, shipPayload, useCouriers, type SellMode, type ShipTo,
 } from '../components/Shipping';
 import { CancelOrderButton } from '../components/CancelOrder';
+import { ReceivedButton, hasProof } from '../components/ParcelSteps';
 import { BillGadgets, cartGifts, cartLinesIn, cartProblem, cartTotal, cartUnits, GadgetCart, type CartLine } from './Gadgets';
 
 const LAST_WARRANTY = 'lastWarranty';
@@ -218,7 +219,7 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
   const refunded = !!sale.refunded_at;
   const [photos, setPhotos] = useState(sale.delivery_photos ?? []);
   useEffect(() => setPhotos(sale.delivery_photos ?? []), [sale.delivery_photos]);
-  const packed = photos.some((p) => p.kind === 'packed');
+  const packed = hasProof(photos);
   const lines = sale.gadgets ?? [];
   const payLabel = sale.payment_type === 'cod' ? t('payCod') : sale.payment_type === 'transfer' ? t('bankTransfer') : t('cash');
   const phone = online ? sale.receiver_phone : sale.customer_phone;
@@ -291,10 +292,8 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
       )}
       {sale.delivery_id && sale.delivery_status === 'out_for_delivery' && (
         <div className="row gap-s">
-          <button type="button" className="btn primary grow" disabled={busy || !packed}
-            onClick={() => act(() => api.markReceivedByBuyer(sale.delivery_id!), `${t('receivedByBuyer')} ✓`)}>
-            <PackageCheck size={18} /> {t('markReceived')}
-          </button>
+          <ReceivedButton name={sale.product_name ?? lines.map((g) => g.name).join(', ')} cod={!!sale.cod_amount} disabled={busy || !packed}
+            onConfirm={() => act(() => api.markReceivedByBuyer(sale.delivery_id!), `${t('receivedByBuyer')} ✓`)} />
           <CancelOrderButton reserved={false} busy={busy} paid={Math.max(0, sale.total - (sale.cod_amount ?? 0))}
             onConfirm={(pct) => act(() => api.markDeliveryFailed(sale.delivery_id!, undefined, pct), `${t('markFailed')} ✓`)} />
         </div>

@@ -154,6 +154,9 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     /** Keep an uploaded photo on a parcel: packed, or delivered. */
     addParcelPhoto: (deliveryId: string, kind: ParcelPhotoKind, path: string) =>
       post<{ photos: ParcelPhoto[] }>(`/deliveries/${deliveryId}/photos`, { kind, path }),
+    /** Whoever added it, or an admin. Returns the file's path, to delete it from storage. */
+    removeParcelPhoto: (deliveryId: string, photoId: string) =>
+      call<{ path: string; photos: ParcelPhoto[] }>(`/deliveries/${deliveryId}/photos/${photoId}`, { method: 'DELETE' }),
     /** A bill of your branch, to show or print again. */
     bill: (orderId: string) => call<Bill>(`/bills/${orderId}`),
     /** A buyer brought a gadget back. restock: unopened, back on sale. */

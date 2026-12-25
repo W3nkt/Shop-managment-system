@@ -457,15 +457,23 @@ app.post('/deliveries/:id/received', async (c) => {
   return c.json({ ok: true });
 });
 
-// A photo of the parcel, already uploaded to storage: packed, or delivered.
+// A photo of one of the parcel's steps, already uploaded to storage.
 app.post('/deliveries/:id/photos', async (c) => {
   if (!UUID.test(c.req.param('id'))) return c.json({ error: 'delivery not found' }, 404);
   const b = await c.req.json<{ kind?: string; path?: string }>();
-  if (b.kind !== 'packed' && b.kind !== 'delivered') return c.json(bad('the photo is of the packed parcel or of the delivery').body, 400);
+  if (!['packed', 'delivering', 'delivered', 'completed'].includes(b.kind ?? '')) return c.json(bad("the photo is of one of the parcel's steps").body, 400);
   if (typeof b.path !== 'string') return c.json(bad('upload the photo first').body, 400);
   const r = await rpc(c.var.db, 'add_delivery_photo', { p_delivery: c.req.param('id'), p_kind: b.kind, p_path: b.path });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json({ photos: r.data ?? [] });
+});
+
+// Takes a photo off the parcel (whoever added it, or an admin); the app then deletes its file.
+app.delete('/deliveries/:id/photos/:photo', async (c) => {
+  if (!UUID.test(c.req.param('id')) || !UUID.test(c.req.param('photo'))) return c.json({ error: 'photo not found' }, 404);
+  const r = await rpc(c.var.db, 'remove_delivery_photo', { p_delivery: c.req.param('id'), p_photo: c.req.param('photo') });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
 });
 
 // Cancelled or not delivered. keep_pct: the share (0 to 100) of what the buyer paid

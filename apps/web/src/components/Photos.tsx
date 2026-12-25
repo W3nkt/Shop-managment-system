@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Camera, ImageOff, LoaderCircle, PackageCheck, PackageOpen } from 'lucide-react';
+import { Camera, CircleCheck, ImageOff, LoaderCircle, PackageCheck, PackageOpen, Trash2, Truck, X } from 'lucide-react';
 import type { ParcelPhoto, ParcelPhotoKind } from '@stock/shared';
 import { api, supabase } from '../lib/supabase';
 import { dateTime, useApp } from '../lib/app';
 import { uploadPhoto, usePhotoUrl, type PhotoBucket } from '../lib/photos';
-import { Modal, toast } from './ui';
+import { ConfirmDialog, Modal, toast } from './ui';
 
 /** Opens the camera or the photo library (the phone asks which). */
 export function PickPhoto({ busy, onPick, className, label, children }: {
@@ -77,54 +77,89 @@ export function GadgetPhotoButton({ gadgetId, hasPhoto, onChanged, small = false
   );
 }
 
-const KIND: Record<ParcelPhotoKind, { label: 'photoPacked' | 'photoDelivered'; icon: typeof PackageOpen }> = {
+const KIND: Record<ParcelPhotoKind, { label: 'photoPacked' | 'delivering' | 'receivedByBuyer' | 'completed'; icon: typeof PackageOpen }> = {
   packed: { label: 'photoPacked', icon: PackageOpen },
-  delivered: { label: 'photoDelivered', icon: PackageCheck },
+  delivering: { label: 'delivering', icon: Truck },
+  delivered: { label: 'receivedByBuyer', icon: PackageCheck },
+  completed: { label: 'completed', icon: CircleCheck },
 };
 
+/** One kind of a parcel's photos, and the box to add one. photos: all of the parcel's. */
+export function ParcelPhotoSlot({ deliveryId, kind, photos, onChange }: {
+  deliveryId: string; kind: ParcelPhotoKind; photos: ParcelPhoto[]; onChange: (p: ParcelPhoto[]) => void;
+}) {
+  const { t, lang } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [gone, setGone] = useState<ParcelPhoto | null>(null); // asked to delete
+  const title = t(KIND[kind].label);
+  const add = async (file: File) => {
+    setBusy(true);
+    let path: string | null = null;
+    try {
+      path = await uploadPhoto('parcel-photos', deliveryId, `${kind}-`, file);
+      const r = await api.addParcelPhoto(deliveryId, kind, path);
+      onChange(r.photos);
+      toast(t('photoSaved'));
+    } catch (x) {
+      if (path) void supabase.storage.from('parcel-photos').remove([path]); // uploaded but not kept
+      toast((x as Error).message, 'danger');
+    } finally { setBusy(false); }
+  };
+  // Off the parcel first (the rules are there), then the file, which nothing uses any more.
+  const remove = async (photo: ParcelPhoto) => {
+    const r = await api.removeParcelPhoto(deliveryId, photo.id);
+    void supabase.storage.from('parcel-photos').remove([r.path]);
+    setGone(null);
+    onChange(r.photos);
+    toast(t('photoDeleted'));
+  };
+  return (
+    <div className="pp-row">
+      {photos.filter((p) => p.kind === kind).map((p) => (
+        <span key={p.id} className="pp-item">
+          <Photo bucket="parcel-photos" path={p.path} className="pp-thumb"
+            alt={`${title} · ${dateTime(p.at, lang)}${p.by ? ` · ${p.by}` : ''}`} />
+          {p.can_delete && (
+            <button type="button" className="pp-del" onClick={() => setGone(p)} aria-label={`${t('deletePhoto')} · ${title}`} title={t('deletePhoto')}>
+              <X size={14} strokeWidth={3} aria-hidden />
+            </button>
+          )}
+        </span>
+      ))}
+      {photos.length < 12 && (
+        <PickPhoto busy={busy} onPick={(f) => void add(f)} className="pp-add" label={`${t('addPhoto')} · ${title}`} />
+      )}
+      <ConfirmDialog open={!!gone} onClose={() => setGone(null)} icon={Trash2} title={t('deletePhoto')} message={t('deletePhotoAsk')}
+        confirmLabel={t('deletePhoto')} onConfirm={() => gone ? remove(gone) : undefined}>
+        {gone && <b>{title} · {dateTime(gone.at, lang)}{gone.by ? ` · ${gone.by}` : ''}</b>}
+      </ConfirmDialog>
+    </div>
+  );
+}
+
 /**
- * Evidence on a parcel: the box packed, and handed over or delivered. Anyone of
- * the branch adds photos; nobody can remove them.
+ * Evidence on a parcel, by step. Anyone of the branch adds photos; the person who
+ * added one, or an admin, can delete it.
  */
 export function ParcelPhotos({ deliveryId, photos, onChange }: {
   deliveryId: string; photos: ParcelPhoto[]; onChange?: (p: ParcelPhoto[]) => void;
 }) {
-  const { t, lang } = useApp();
+  const { t } = useApp();
   const [list, setList] = useState(photos);
-  const [busy, setBusy] = useState<ParcelPhotoKind | null>(null);
   useEffect(() => setList(photos), [photos]);
-
-  const add = async (kind: ParcelPhotoKind, file: File) => {
-    setBusy(kind);
-    try {
-      const path = await uploadPhoto('parcel-photos', deliveryId, `${kind}-`, file);
-      const r = await api.addParcelPhoto(deliveryId, kind, path);
-      setList(r.photos);
-      onChange?.(r.photos);
-      toast(t('photoSaved'));
-    } catch (x) { toast((x as Error).message, 'danger'); } finally { setBusy(null); }
-  };
 
   return (
     <div className="parcel-photos">
-      {(['packed', 'delivered'] as const).map((kind) => {
+      {(['packed', 'delivering', 'delivered', 'completed'] as const).map((kind) => {
         const mine = list.filter((p) => p.kind === kind);
         const Icon = KIND[kind].icon;
         const title = t(KIND[kind].label);
         return (
           <div key={kind} className="pp-group">
             <span className="pp-title"><Icon size={14} aria-hidden /> {title}
-              {mine.length ? <span className="muted"> · {mine.length}</span> : <span className="t-warn"> · {t('noPhotoYet')}</span>}
+              {mine.length ? <span className="muted"> · {mine.length}</span> : <span className="muted"> · {t('noPhotoYet')}</span>}
             </span>
-            <div className="pp-row">
-              {mine.map((p) => (
-                <Photo key={p.id} bucket="parcel-photos" path={p.path} className="pp-thumb"
-                  alt={`${title} · ${dateTime(p.at, lang)}${p.by ? ` · ${p.by}` : ''}`} />
-              ))}
-              {list.length < 12 && (
-                <PickPhoto busy={busy === kind} onPick={(f) => void add(kind, f)} className="pp-add" label={`${t('addPhoto')} · ${title}`} />
-              )}
-            </div>
+            <ParcelPhotoSlot deliveryId={deliveryId} kind={kind} photos={list} onChange={(p) => { setList(p); onChange?.(p); }} />
           </div>
         );
       })}

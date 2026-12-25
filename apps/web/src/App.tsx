@@ -88,7 +88,7 @@ function Shell() {
   const screen =
     route.tab === 'stock' ? <StockScreen param={route.param} />
     : route.tab === 'scan' ? <ScanScreen imei={route.param} bill={route.bill ?? null} />
-    : route.tab === 'cod' ? <CodScreen key={route.param ?? ''} param={route.param} />
+    : route.tab === 'cod' ? <CodScreen param={route.param} />
     : route.tab === 'settings' ? <SettingsScreen param={route.param} />
     : <DashboardScreen param={route.param} />;
 

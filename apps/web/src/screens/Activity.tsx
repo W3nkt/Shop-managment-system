@@ -229,6 +229,8 @@ function headline(g: ActivityGroup, t: T, lang: Lang): { title: string; detail?:
   if (gBack) return { title: t('actGadgetReturn'), detail: join(bill(gBack), gBack.ref.gadget, str(gBack.row?.return_reason)) };
   const photo = find('delivery_photos', 'insert');
   if (photo) return { title: t('actParcelPhoto'), detail: join(bill(photo)) };
+  const photoGone = find('delivery_photos', 'delete');
+  if (photoGone) return { title: t('actParcelPhotoGone'), detail: join(bill(photoGone)) };
 
   const purchase = find('purchases', 'insert');
   if (purchase) {

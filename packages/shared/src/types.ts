@@ -606,13 +606,14 @@ export interface GadgetOnlineSale {
 }
 
 /** Evidence on a parcel: the box packed, and handed over or delivered. */
-export type ParcelPhotoKind = 'packed' | 'delivered';
+export type ParcelPhotoKind = 'packed' | 'delivering' | 'delivered' | 'completed';
 export interface ParcelPhoto {
   id: string;
   kind: ParcelPhotoKind;
   path: string; // in the private parcel-photos bucket
   at: string;
   by: string | null;
+  can_delete?: boolean; // by the person asking
 }
 
 /** Gadgets in from a supplier (admins). */

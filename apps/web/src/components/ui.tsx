@@ -312,9 +312,9 @@ export function Modal({ open, onClose, title, subtitle, icon: Icon, children, fo
  * does, what it is about (children), then Cancel or the red action. Cancel has the
  * focus, so Enter never removes by mistake. An error from onConfirm shows inside.
  */
-export function ConfirmDialog({ open, onClose, onConfirm, title, message, confirmLabel, icon: Icon = TriangleAlert, children }: {
+export function ConfirmDialog({ open, onClose, onConfirm, title, message, confirmLabel, icon: Icon = TriangleAlert, tone = 'danger', children }: {
   open: boolean; onClose: () => void; onConfirm: () => Promise<void> | void;
-  title: string; message: ReactNode; confirmLabel: string; icon?: LucideIcon; children?: ReactNode;
+  title: string; message: ReactNode; confirmLabel: string; icon?: LucideIcon; tone?: 'danger' | 'primary'; children?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -336,14 +336,14 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, message, confir
       onClick={(e) => { if (e.target === ref.current) close(); }}>
       {open && (
         <div className="modal-inner confirm-inner">
-          <span className="confirm-icon" aria-hidden><Icon size={30} strokeWidth={2.2} /></span>
+          <span className={tone === 'primary' ? 'confirm-icon is-primary' : 'confirm-icon'} aria-hidden><Icon size={30} strokeWidth={2.2} /></span>
           <h2 id={hid}>{title}</h2>
           <div id={did} className="confirm-msg">{message}</div>
           {children && <div className="confirm-subject">{children}</div>}
           {err && <Alert>{err}</Alert>}
           <div className="confirm-actions">
             <button ref={cancel} type="button" className="btn" onClick={close} disabled={busy}>{t('cancel')}</button>
-            <button type="button" className="btn danger solid" disabled={busy} aria-busy={busy}
+            <button type="button" className={tone === 'primary' ? 'btn primary' : 'btn danger solid'} disabled={busy} aria-busy={busy}
               onClick={async () => {
                 setBusy(true); setErr(null);
                 try { await onConfirm(); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
