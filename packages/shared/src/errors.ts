@@ -207,6 +207,7 @@ const LO: Record<string, string> = {
   // The internet and the sign-in service (Supabase)
   'no internet': 'ເຊື່ອມຕໍ່ບໍ່ໄດ້. ກວດອິນເຕີເນັດ ແລ້ວລອງໃໝ່.',
   'Token has expired or is invalid': 'ລະຫັດບໍ່ຖືກຕ້ອງ ຫຼື ໝົດອາຍຸແລ້ວ. ຂໍລະຫັດໃໝ່.',
+  'Invalid login credentials': 'ອີເມວ ຫຼື ລະຫັດຜ່ານບໍ່ຖືກຕ້ອງ',
   'Invalid TOTP code entered': 'ລະຫັດຈາກແອັບບໍ່ຖືກຕ້ອງ. ໃສ່ລະຫັດທີ່ສະແດງຢູ່ຕອນນີ້.',
   'For security purposes, you can only request this after {} seconds.': 'ເພື່ອຄວາມປອດໄພ, ລໍຖ້າອີກ {1} ວິນາທີ ແລ້ວລອງໃໝ່',
   'email rate limit exceeded': 'ສົ່ງອີເມວຫຼາຍເກີນໄປ, ລໍຖ້າຈັກໜ້ອຍ ແລ້ວລອງໃໝ່',

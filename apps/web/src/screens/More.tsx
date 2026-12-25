@@ -8,6 +8,7 @@ import { Avatar, Badge, CardHead, PageHeader, Segmented, SubHeader } from '../co
 import { ThbRateCard } from '../components/Baht';
 import { FloorMarginCard } from '../components/PriceRules';
 import { PushCard } from '../components/Push';
+import { IosAppCard } from '../components/IosApp';
 import { SuppliersScreen } from './Catalog';
 import { BranchScreen, BranchesScreen, PeopleCard } from './Branches';
 import { ActivityScreen } from './Activity';
@@ -101,6 +102,7 @@ export function SettingsScreen({ param = null }: { param?: string | null }) {
                 options={[{ id: 'lo', label: 'ລາວ' }, { id: 'en', label: 'English' }]} />
             </div>
           </section>
+          {me.role === 'super_admin' && <IosAppCard />}
           <PushCard />
           <button className="btn danger lg" onClick={() => supabase.auth.signOut()}><LogOut size={18} /> {t('signOut')}</button>
           <DevelopedBy className="settings-credit" label={t('developedBy')} />

@@ -6,7 +6,8 @@ import { LoginShowcase } from '../components/LoginShowcase';
 import { LogoMark, DeveloperLink } from '../components/Logo';
 import { Turnstile } from '../components/Turnstile';
 
-// Email code sign-in. Only invited emails get into the shop. The code's length
+// Email code sign-in, or a password for the few accounts given one in Supabase
+// (Apple's app reviewer, who cannot get the code). Only invited emails get into the shop. The code's length
 // is a Supabase Auth setting (Email OTP length, 6 to 10 digits): the page takes
 // whatever length the email has.
 const MIN_CODE = 6;
@@ -19,6 +20,8 @@ export function Login() {
   const [email, setEmail] = useState(() => new URLSearchParams(window.location.search).get('email')?.trim().toLowerCase() ?? '');
   const [code, setCode] = useState('');
   const [sent, setSent] = useState(false);
+  const [withPassword, setWithPassword] = useState(false);
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [captcha, setCaptcha] = useState<string | null>(null);
@@ -37,6 +40,19 @@ export function Login() {
     setCaptchaRound((n) => n + 1); // a token works once
     if (error) setError(say(error.message));
     else setSent(true);
+  }
+  async function passwordSignIn(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+      options: CAPTCHA_SITE_KEY ? { captchaToken: captcha ?? undefined } : undefined,
+    });
+    setBusy(false);
+    setCaptchaRound((n) => n + 1);
+    if (error) setError(say(error.message));
   }
   async function verify(e: React.FormEvent) {
     e.preventDefault();
@@ -84,9 +100,9 @@ export function Login() {
               {resolved === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </button>
           </div>
-          {!sent && <p className="muted login-hint">ລະຫັດຈະຖືກສົ່ງໄປທີ່ອີເມວຂອງທ່ານ · We email you a sign-in code.</p>}
+          {!sent && !withPassword && <p className="muted login-hint">ລະຫັດຈະຖືກສົ່ງໄປທີ່ອີເມວຂອງທ່ານ · We email you a sign-in code.</p>}
           {!sent ? (
-            <form onSubmit={send} className="form">
+            <form onSubmit={withPassword ? passwordSignIn : send} className="form">
               <div className="field">
                 <label className="field-label" htmlFor="login-email">ອີເມວ · Email</label>
                 <div className="control with-icon">
@@ -94,9 +110,21 @@ export function Login() {
                   <input id="login-email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
                 </div>
               </div>
+              {withPassword && (
+                <div className="field">
+                  <label className="field-label" htmlFor="login-password">ລະຫັດຜ່ານ · Password</label>
+                  <div className="control with-icon">
+                    <KeyRound className="control-icon" size={18} aria-hidden />
+                    <input id="login-password" type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+                  </div>
+                </div>
+              )}
               {CAPTCHA_SITE_KEY && <Turnstile siteKey={CAPTCHA_SITE_KEY} round={captchaRound} onToken={setCaptcha} />}
               <button className="btn primary lg block" disabled={busy || (!!CAPTCHA_SITE_KEY && !captcha)}>
-                {busy && <LoaderCircle className="spin" size={18} />} ສົ່ງລະຫັດ · Send code
+                {busy && <LoaderCircle className="spin" size={18} />} {withPassword ? 'ເຂົ້າສູ່ລະບົບ · Sign in' : 'ສົ່ງລະຫັດ · Send code'}
+              </button>
+              <button type="button" className="btn ghost" onClick={() => { setWithPassword((v) => !v); setPassword(''); setError(null); }}>
+                {withPassword ? 'ໃຊ້ລະຫັດຈາກອີເມວ · Use an email code' : 'ເຂົ້າດ້ວຍລະຫັດຜ່ານ · Sign in with password'}
               </button>
             </form>
           ) : (
@@ -120,6 +148,7 @@ export function Login() {
           )}
           {error && <div className="alert tone-danger" role="alert">{error}</div>}
           <p className="login-foot"><ShieldCheck size={15} aria-hidden /> ສະເພາະພະນັກງານທີ່ຖືກເຊີນ · Invited staff only</p>
+          <p className="login-credit"><a className="credit-link" href="/support">ຊ່ວຍເຫຼືອ · Support</a> · <a className="credit-link" href="/privacy">Privacy</a></p>
           <p className="login-credit">ພັດທະນາໂດຍ · Developed by <DeveloperLink /></p>
         </div>
       </main>

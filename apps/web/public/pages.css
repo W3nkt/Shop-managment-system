@@ -1,0 +1,17 @@
+/* The public pages (support, privacy). The app itself uses src/styles.css. */
+:root { --bg: #F4F6F9; --card: #FFF; --text: #0D1217; --muted: #5B6573; --border: #E2E6EC; --link: #4D7C0F; }
+:root[data-theme='dark'] { --bg: #0B0F14; --card: #131920; --text: #F1F5F9; --muted: #9AA6B5; --border: #26303B; --link: #A3E635; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 Inter, 'Noto Sans Lao', system-ui, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 18px calc(48px + env(safe-area-inset-bottom)); }
+header { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; font-weight: 700; }
+header img { width: 40px; height: 40px; border-radius: 10px; }
+header a { margin-left: auto; font-size: 14px; font-weight: 600; }
+section { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 20px 22px; margin-bottom: 16px; }
+h1 { font-size: 26px; line-height: 1.3; margin: 0 0 6px; }
+h2 { font-size: 18px; line-height: 1.4; margin: 0 0 8px; }
+p, ul { margin: 0 0 10px; }
+section > :last-child { margin-bottom: 0; }
+ul { padding-left: 22px; }
+a { color: var(--link); overflow-wrap: anywhere; }
+.muted { color: var(--muted); font-size: 14px; }

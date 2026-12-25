@@ -113,6 +113,23 @@ npx eas-cli@latest init   # once: links the project to your Expo account
 npm run build:ios         # builds in the cloud (no Mac) and sends it to TestFlight
 ```
 
+### Apple's review account
+
+Apple's reviewers cannot get the emailed code, so they use "Sign in with password".
+Once: add a demo branch, invite the review address to it as **staff** in the app, then
+in Supabase > Authentication > Users add a user with that address and a strong password
+(Auto Confirm on). A password alone never claims an invite, so run this in the SQL editor:
+
+```sql
+insert into profiles (user_id, email, name, role, branch_id)
+select u.id, i.email, i.name, i.role, i.branch_id
+from invites i join auth.users u on lower(u.email) = i.email
+where i.email = 'review@touvangshop.com' and i.role = 'staff';
+```
+
+Keep the password only in App Store Connect. The public pages Apple asks for are
+`apps/web/public/support.html` and `privacy.html` (`/support`, `/privacy`).
+
 ## Not built yet
 
 Returns screen with photos, receiving stock screen (the API `POST /api/v1/purchases`

@@ -3,6 +3,7 @@
 // Needs the RESEND_API_KEY secret and a sender on a domain verified in Resend
 // (EMAIL_FROM); without them the invite still works and the person signs in
 // from the shop's address as before.
+import { IOS_APP_URL as APP_URL, TESTFLIGHT_URL } from '@stock/shared';
 
 export interface InviteEmail {
   to: string;
@@ -16,9 +17,6 @@ export interface InviteEmail {
 
 const SHOP = 'Touvang Shop';
 const LOGO = 'https://touvangshop.com/apple-touch-icon.png';
-/** The iPhone and iPad app: TestFlight itself, then the shop's app in it. */
-const TESTFLIGHT_URL = 'https://apps.apple.com/app/testflight/id899247664';
-const APP_URL = 'https://testflight.apple.com/join/4kWfevmr';
 const DEVELOPER_URL = 'https://jongkalab.com/';
 const INK = '#0D1217';
 const LIME = '#A3E635';
