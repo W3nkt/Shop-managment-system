@@ -160,6 +160,14 @@ app.get('/dashboard', async (c) => {
   return c.json(r.data);
 });
 
+// What the revenue and profit cards are made of, bill by bill (the database refuses
+// staff, and leaves costs and profit out for a branch admin).
+app.get('/money-lines', async (c) => {
+  const r = await rpc(c.var.db, 'money_lines', periodArgs(c));
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
+});
+
 // The owner's branches side by side (the database refuses anyone else).
 app.get('/branch-compare', async (c) => {
   const { p_period, p_from, p_to } = periodArgs(c);
@@ -389,8 +397,9 @@ app.post('/sales', async (c) => {
 });
 
 // Sales of a period with what became of each (returned ones included, marked).
+// ?sold=1: only the phones the dashboard counts as sold in the period.
 app.get('/sales', async (c) => {
-  const r = await rpc(c.var.db, 'sales_log', periodArgs(c));
+  const r = await rpc(c.var.db, 'sales_log', { ...periodArgs(c), ...(c.req.query('sold') === '1' ? { p_sold: true } : {}) });
   if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
   return c.json({ sales: r.data ?? [] });
 });

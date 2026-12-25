@@ -35,6 +35,7 @@ const LO: Record<string, string> = {
   'only the super admin can change a branch': 'ສະເພາະຜູ້ດູແລສູງສຸດແກ້ໄຂສາຂາໄດ້',
   'only the super admin can change the baht rate': 'ສະເພາະຜູ້ດູແລສູງສຸດປ່ຽນອັດຕາເງິນບາດໄດ້',
   'only the super admin can change the margin': 'ສະເພາະຜູ້ດູແລສູງສຸດປ່ຽນອັດຕາກຳໄລໄດ້',
+  'only the admins see the money': 'ສະເພາະຜູ້ດູແລເບິ່ງລາຍຮັບໄດ້',
   'only the super admin can compare branches': 'ສະເພາະຜູ້ດູແລສູງສຸດປຽບທຽບສາຂາໄດ້',
   'only the super admin can refresh the baht rate': 'ສະເພາະຜູ້ດູແລສູງສຸດອັບເດດອັດຕາເງິນບາດໄດ້',
   'only the super admin can see every branch': 'ສະເພາະຜູ້ດູແລສູງສຸດເບິ່ງທຸກສາຂາໄດ້',

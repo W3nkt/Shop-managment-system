@@ -1,7 +1,7 @@
 import {
   cloneElement, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode,
 } from 'react';
-import { ArrowLeft, Check, CircleCheck, CircleExclamationPoint, Copy, Info, LoaderCircle, TrendingDown, TrendingUp, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, CircleCheck, CircleExclamationPoint, Copy, Info, LoaderCircle, TrendingDown, TrendingUp, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { formatKip, type DeviceStatus } from '@stock/shared';
 import { useApp } from '../lib/app';
 import { STATUS_META, type Tone } from '../lib/status';
@@ -139,6 +139,7 @@ export function Stat({ icon: Icon, label, value, tone = 'neutral', foot, childre
       <div className="stat-top">
         <span className={`stat-icon tone-${tone}`}><Icon size={18} aria-hidden /></span>
         <span className="stat-label">{label}</span>
+        {onClick && active === undefined && <ChevronRight size={16} className="stat-go" aria-hidden />}
       </div>
       <div className="stat-value">{value}</div>
       {foot && <div className="stat-foot">{foot}</div>}

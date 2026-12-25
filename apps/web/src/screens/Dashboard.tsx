@@ -7,18 +7,36 @@ import { formatKip, seesCost, seesMoney, type Dashboard, type DayRange, type Per
 import { api } from '../lib/supabase';
 import { shortDate, useApp, useLoad } from '../lib/app';
 import { ColourDot } from '../components/PhoneArt';
-import { navigate } from '../lib/router';
+import { navigate, periodParam, readPeriodParam } from '../lib/router';
 import { RangePicker, dayOf } from '../components/RangePicker';
 import { STEP, StepNav, pointLabel, stepRange, stepTitle } from '../components/PeriodStep';
 import { BranchCompare } from './BranchCompare';
+import { MoneyFrom } from './MoneyFrom';
 import { Alert, Badge, CardHead, Delta, EmptyState, Kip, PageHeader, Segmented, Skeleton, Stat } from '../components/ui';
 import { BarList, Donut, Legend, Sparkline, TrendChart, type Slice } from '../components/charts';
 
-export function DashboardScreen() {
+/** The dashboard, or what one of its cards is made of ("revenue:month", "profit:today"). */
+export function DashboardScreen({ param }: { param: string | null }) {
+  const { me } = useApp();
+  const p = readPeriodParam(param);
+  if (p && ((p.page === 'revenue' && seesMoney(me.role)) || (p.page === 'profit' && seesCost(me.role)))) {
+    return <MoneyFrom show={p.page as 'revenue' | 'profit'} period={p.period} range={p.range} />;
+  }
+  return <Overview />;
+}
+
+/** The period last looked at, so coming back from a card's page finds the same numbers. */
+const lastPeriod = () => readPeriodParam(sessionStorage.getItem('dashPeriod'));
+
+function Overview() {
   const { t, me, branch } = useApp();
-  const [period, setPeriod] = useState<Period>('month');
-  const [range, setRange] = useState<DayRange>(() => ({ from: dayOf(new Date(), 'month'), to: dayOf(new Date()) }));
+  const [period, setPeriod] = useState<Period>(() => lastPeriod()?.period ?? 'month');
+  const [range, setRange] = useState<DayRange>(() => lastPeriod()?.range ?? ({ from: dayOf(new Date(), 'month'), to: dayOf(new Date()) }));
   const picked = period === 'custom' ? range : null;
+  const open = (tab: 'dashboard' | 'cod', page: string) => {
+    sessionStorage.setItem('dashPeriod', periodParam('dash', period, picked));
+    navigate(tab, periodParam(page, period, picked));
+  };
   const money = seesMoney(me.role);
   const cost = seesCost(me.role);
   // The owner, looking at every branch, can also put the branches side by side.
@@ -58,7 +76,7 @@ export function DashboardScreen() {
         </>
       ) : (
         <div className="stack" style={{ opacity: loading ? 0.6 : 1, transition: 'opacity .2s' }}>
-          <Kpis d={d} money={money} cost={cost} />
+          <Kpis d={d} money={money} cost={cost} open={open} />
           <TrendCard key={period} d={d} period={period} show={cost ? 'profit' : money ? 'revenue' : 'units'} />
           <div className="grid grid-3 eq">
             <StockCard d={d} />
@@ -77,7 +95,7 @@ export function DashboardScreen() {
  * Four tiles. The owner: revenue, profit, phones sold, late parcels. A branch
  * admin has what the owner sent to confirm in place of profit; staff, no money.
  */
-function Kpis({ d, money, cost }: { d: Dashboard; money: boolean; cost: boolean }) {
+function Kpis({ d, money, cost, open }: { d: Dashboard; money: boolean; cost: boolean; open: (tab: 'dashboard' | 'cod', page: string) => void }) {
   const { t } = useApp();
   const extra = [
     d.gadgets_sold ? `+ ${d.gadgets_sold} ${t('gadgetsShort')}` : '',
@@ -85,13 +103,13 @@ function Kpis({ d, money, cost }: { d: Dashboard; money: boolean; cost: boolean 
   ].filter(Boolean).join(' · ');
   const series = d.daily_profit.length > 2;
   const revenue = (
-    <Stat icon={TrendingUp} tone="accent" label={t('revenue')} value={<Kip value={d.revenue ?? 0} />}
+    <Stat icon={TrendingUp} tone="accent" label={t('revenue')} value={<Kip value={d.revenue ?? 0} />} onClick={() => open('dashboard', 'revenue')}
       foot={d.gadget_revenue ? `${t('gadgetsShort')} ${formatKip(d.gadget_revenue)}` : undefined}>
       {series && <Sparkline values={d.daily_profit.map((x) => x.revenue ?? 0)} />}
     </Stat>
   );
   const sold = (
-    <Stat icon={Smartphone} tone="info" label={t('soldTile')} value={d.units_sold} foot={extra || undefined}>
+    <Stat icon={Smartphone} tone="info" label={t('soldTile')} value={d.units_sold} foot={extra || undefined} onClick={() => open('cod', 'sold')}>
       {!money && series && <Sparkline values={d.daily_profit.map((x) => x.units)} />}
     </Stat>
   );
@@ -103,7 +121,7 @@ function Kpis({ d, money, cost }: { d: Dashboard; money: boolean; cost: boolean 
     return (
       <div className="stats kpis">
         {revenue}
-        <Stat icon={CircleDollarSign} tone="success" label={t('profit')} value={<Kip value={d.gross_profit ?? 0} />}
+        <Stat icon={CircleDollarSign} tone="success" label={t('profit')} value={<Kip value={d.gross_profit ?? 0} />} onClick={() => open('dashboard', 'profit')}
           foot={<>
             {d.margin_pct != null && <span>{t('margin')} {d.margin_pct}%</span>}
             {d.fx_gain ? <span title={t('fxGainHint')}>· {t('fxGain')} + {formatKip(d.fx_gain)}</span> : null}

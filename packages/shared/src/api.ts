@@ -2,7 +2,7 @@
 // will import the same file, so both speak to the backend the same way.
 import type {
   ActivityArea, ActivityPage, Availability, PriceRules, Bill, Branch, BranchCompare, DayRange, BranchDetail, Person, Role, CodParcel, Courier, Dashboard, Device, DeviceSale, Gadget, GadgetMove,
-  GadgetReceipt, StockReceipt, StockTransfer, GadgetSale, GadgetOnlineSale, ParcelPhoto, ParcelPhotoKind, ThbQuote, Me, NewGadget, NewProduct, NewPurchase, OnlineSale, OpenClaim, Period, Product, SaleRow, StoreSale,
+  GadgetReceipt, StockReceipt, StockTransfer, GadgetSale, GadgetOnlineSale, MoneyLines, ParcelPhoto, ParcelPhotoKind, ThbQuote, Me, NewGadget, NewProduct, NewPurchase, OnlineSale, OpenClaim, Period, Product, SaleRow, StoreSale,
   Supplier, WarrantyCheck, IncomingStock, ReceiptPrinter, PrintJob,
 } from './types';
 import type { DeviceStatus } from './statuses';
@@ -64,8 +64,12 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     /** feePct: 0 (a problem: all back) or 15, 20, 30 (nothing wrong: the shop keeps that share). */
     returnSale: (imei: string, reason: string, feePct = 0) =>
       post<{ return_id: string | null }>(`/devices/${imei}/return`, { reason, fee_pct: feePct }),
-    sales: (period: Period, branch?: string | null, range?: DayRange | null) =>
-      call<{ sales: SaleRow[] }>(`/sales${qs({ period, branch, from: range?.from, to: range?.to })}`),
+    /** sold: only the phones the dashboard counts as sold in the period. */
+    sales: (period: Period, branch?: string | null, range?: DayRange | null, sold = false) =>
+      call<{ sales: SaleRow[] }>(`/sales${qs({ period, branch, from: range?.from, to: range?.to, sold: sold ? '1' : null })}`),
+    /** Revenue and profit bill by bill (admins); the rows add up to the dashboard's cards. */
+    moneyLines: (period: Period, branch?: string | null, range?: DayRange | null) =>
+      call<MoneyLines>(`/money-lines${qs({ period, branch, from: range?.from, to: range?.to })}`),
     /** The margin over cost that makes a phone's lowest price (admins read it, the super admin sets it). */
     priceRules: () => call<PriceRules>('/price-rules'),
     saveFloorMargin: (pct: number) => post<PriceRules>('/price-rules', { floor_margin_pct: pct }),

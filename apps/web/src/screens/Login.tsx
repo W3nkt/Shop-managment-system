@@ -148,7 +148,7 @@ export function Login() {
           )}
           {error && <div className="alert tone-danger" role="alert">{error}</div>}
           <p className="login-foot"><ShieldCheck size={15} aria-hidden /> ສະເພາະພະນັກງານທີ່ຖືກເຊີນ · Invited staff only</p>
-          <p className="login-credit"><a className="credit-link" href="/support">ຊ່ວຍເຫຼືອ · Support</a> · <a className="credit-link" href="/privacy">Privacy</a></p>
+          <p className="login-credit"><a className="credit-link" href="/support">Support</a> · <a className="credit-link" href="/privacy">Privacy</a></p>
           <p className="login-credit">ພັດທະນາໂດຍ · Developed by <DeveloperLink /></p>
         </div>
       </main>

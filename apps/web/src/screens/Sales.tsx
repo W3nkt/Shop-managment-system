@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CalendarRange, ChevronLeft, ChevronRight, CircleCheck, PackageX, ReceiptText, Tag, Truck, Undo2, Wallet } from 'lucide-react';
 import { formatKip, formatThb, placeLabel, type DayRange, type Period, type SaleRow, type SaleState } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { dateTime, shortDate, useApp, useLoad } from '../lib/app';
+import { readPeriodParam } from '../lib/router';
 import { CourierLogo } from '../components/CourierLogo';
 import { PhoneArt } from '../components/PhoneArt';
 import { RangePicker, dayOf } from '../components/RangePicker';
@@ -19,39 +20,52 @@ const STATE: Record<SaleState, { tone: Tone; icon: typeof CircleCheck; label: 's
   failed: { tone: 'danger', icon: PackageX, label: 'deliveryFailedShort' },
 };
 
-type SalesFilter = 'all' | 'store' | 'online' | 'out';
+type SalesFilter = 'all' | 'sold' | 'store' | 'online' | 'out';
 const PAGE = 10;
 
 /**
  * Every sale of the period, newest first, ten to a page. Returned and failed
  * sales stay in the list, crossed out: they are not in revenue or profit.
+ * param: from the dashboard's "Phones sold" card, e.g. "sold:month": its phones.
  */
-export function SalesList() {
+export function SalesList({ param }: { param?: string | null }) {
   const { t, me, branch, lang } = useApp();
   const phone = usePhone(); // short amounts (₭ 11.5M) where a row has little room
-  const [period, setPeriod] = useState<Period>('month');
-  const [range, setRange] = useState<DayRange>(() => ({ from: dayOf(new Date(), 'month'), to: dayOf(new Date()) }));
+  const [asked] = useState(() => { const p = readPeriodParam(param); return p?.page === 'sold' ? p : null; });
+  const [period, setPeriod] = useState<Period>(asked?.period ?? 'month');
+  const [range, setRange] = useState<DayRange>(() => asked?.range ?? ({ from: dayOf(new Date(), 'month'), to: dayOf(new Date()) }));
   const picked = period === 'custom' ? range : null;
   const { data, error } = useLoad(() => api.sales(period, branch, picked), [period, branch, picked?.from, picked?.to]);
-  const [filter, setFilter] = useState<SalesFilter>('all');
+  const [filter, setFilter] = useState<SalesFilter>(asked ? 'sold' : 'all');
+  // The phones the dashboard counts: by the day the money came in, so an order of last
+  // month paid in this one is here too. Its own list, loaded when asked for.
+  const onlySold = filter === 'sold';
+  const soldList = useLoad(() => (onlySold ? api.sales(period, branch, picked, true) : Promise.resolve(null)),
+    [onlySold, period, branch, picked?.from, picked?.to]);
+  const card = useRef<HTMLElement>(null);
+  const ready = !!soldList.data;
+  useEffect(() => { if (asked && ready) card.current?.scrollIntoView({ block: 'start' }); }, [asked, ready]);
   const [page, setPage] = useState(0);
   useEffect(() => setPage(0), [filter, period, branch, picked?.from, picked?.to]);
 
   const sales = data?.sales ?? [];
   const out = (s: SaleRow) => s.state === 'returned' || s.state === 'failed';
   const online = (s: SaleRow) => s.channel !== 'walk_in';
-  const match: Record<SalesFilter, (s: SaleRow) => boolean> = { all: () => true, store: (s) => !online(s), online, out };
-  const shown = sales.filter(match[filter]);
+  const match: Record<Exclude<SalesFilter, 'sold'>, (s: SaleRow) => boolean> = { all: () => true, store: (s) => !online(s), online, out };
+  const shown = filter === 'sold' ? soldList.data?.sales ?? [] : sales.filter(match[filter]);
+  const loaded = onlySold ? ready : !!data;
+  const failed = onlySold ? soldList.error : error;
+  const count = (k: SalesFilter) => (k === 'sold' ? soldList.data?.sales.length : sales.filter(match[k]).length);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const at = Math.min(page, pages - 1);
   const rows = shown.slice(at * PAGE, at * PAGE + PAGE);
   const showBranch = !branch && me.branches.length > 1;
   const pay = (s: SaleRow) => (s.payment_type === 'cod' ? t('payCod') : s.payment_type === 'transfer' ? t('bankTransfer') : t('cash'));
-  const filters: [SalesFilter, string][] = [['all', t('allStatuses')], ['store', t('inStore')], ['online', t('online')], ['out', t('st_returned')]];
+  const filters: [SalesFilter, string][] = [['all', t('allStatuses')], ['sold', t('soldPhonesChip')], ['store', t('inStore')], ['online', t('online')], ['out', t('st_returned')]];
 
   return (
-    <section className="card sales-card">
-      <CardHead icon={ReceiptText} title={t('salesLog')} subtitle={t('salesLogHint')} actions={<Badge>{sales.length}</Badge>} />
+    <section className="card sales-card" ref={card}>
+      <CardHead icon={ReceiptText} title={t('salesLog')} subtitle={t(onlySold ? 'soldPhonesHint' : 'salesLogHint')} actions={<Badge>{onlySold ? shown.length : sales.length}</Badge>} />
       <Segmented label={t('salesLog')} value={period} onChange={setPeriod} className="block period-seg"
         options={[
           { id: 'today', label: t('today') },
@@ -61,15 +75,15 @@ export function SalesList() {
           { id: 'custom', label: t('customPeriod'), icon: CalendarRange },
         ]} />
       {period === 'custom' && <RangePicker value={range} onChange={setRange} />}
-      {error && <Alert>{error}</Alert>}
+      {failed && <Alert>{failed}</Alert>}
       <div className="chips wrap" role="radiogroup" aria-label={t('salesLog')}>
         {filters.map(([k, label]) => (
           <button key={k} type="button" role="radio" aria-checked={filter === k} className={filter === k ? 'chip on' : 'chip'} onClick={() => setFilter(k)}>
-            {label} <span className="chip-count">{sales.filter(match[k]).length}</span>
+            {label} {count(k) != null && <span className="chip-count">{count(k)}</span>}
           </button>
         ))}
       </div>
-      {!data && !error ? <Skeleton rows={3} height={56} /> : shown.length === 0 ? (
+      {!loaded && !failed ? <Skeleton rows={3} height={56} /> : shown.length === 0 ? (
         <EmptyState icon={ReceiptText} title={t('noSalesYet')} />
       ) : (
         <>

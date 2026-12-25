@@ -34,7 +34,7 @@ function DepositNote({ p }: { p: CodParcel }) {
 // Sales & COD. Parcels: (reserved →) out for delivery → (shop) received by buyer →
 // (courier transfers) completed. A parcel not completed 2 days after "received by
 // buyer" is late. Below, every sale of the period.
-export function CodScreen() {
+export function CodScreen({ param }: { param: string | null }) {
   const { t, branch, lang } = useApp();
   const phone = usePhone(); // short amounts (₭ 11.5M) where a row has little room
   const payLabel = (p: CodParcel) => (p.payment_type === 'transfer' ? t('bankTransfer') : t('cash'));
@@ -178,7 +178,7 @@ export function CodScreen() {
       )}
 
       <div className="section-top">
-        <SalesList />
+        <SalesList param={param} />
       </div>
     </>
   );

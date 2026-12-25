@@ -137,6 +137,44 @@ export interface Dashboard {
   by_branch: BranchRow[] | null; // super admin viewing all branches
 }
 
+/** One bill's money in a period. Costs and profit are null for a branch admin. */
+export interface MoneyLine {
+  order_id: string;
+  at: string; // when the money came in
+  /** fee: kept from a phone brought back or an order cancelled. */
+  kind: 'phone' | 'gadgets' | 'fee';
+  /** all: the whole bill. deposit: only what was paid first. rest: the COD, its deposit counted before. */
+  part: 'all' | 'deposit' | 'rest';
+  bill_no: number;
+  bill_code: string;
+  branch_name: string;
+  channel: Channel;
+  payment_type: PaymentType;
+  seller: string | null;
+  imei: string | null;
+  product_name: string | null;
+  model: string | null;
+  colour: string | null;
+  gadgets: string | null; // sold on the bill, comma separated
+  gifts: string | null; // free with the phone
+  category: GadgetCategory | null;
+  revenue: number;
+  phone_revenue: number;
+  gadget_revenue: number;
+  profit: number | null;
+  fx_gain: number | null;
+  phone_cost: number | null;
+  gadget_cost: number | null;
+  gift_cost: number | null;
+  courier_fee: number | null;
+}
+
+export interface MoneyLines {
+  from: string;
+  to: string;
+  rows: MoneyLine[];
+}
+
 export interface Availability {
   product_id: string;
   product_name: string;
