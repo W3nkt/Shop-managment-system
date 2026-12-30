@@ -156,10 +156,10 @@ export function CodScreen({ param }: { param: string | null }) {
       <div className="stats cod-tiles">
         <Stat icon={ReceiptText} tone="accent" label={`${t('salesLog')} · ${t('today')}`} value={soldToday?.length ?? '–'}
           foot={soldToday && <span>{t('total')} {formatKip(soldToday.reduce((a, s) => a + saleTotal(s), 0))}</span>} {...tile('sales')} />
-        <Stat icon={Truck} tone="violet" label={t('delivering')} value={delivering.length} foot={<span>{t('payCod')} {cod(delivering)}</span>} {...tile('delivering')} />
+        <Stat icon={Truck} tone="violet" label={t('delivering')} value={delivering.length} foot={<span>COD {cod(delivering)}</span>} {...tile('delivering')} />
         <Stat icon={late ? TriangleExclamationPoint : Wallet} tone={late ? 'danger' : 'warn'} label={t('waitingCod')} value={waiting.length}
           foot={<><span>{cod(waiting)}</span>{late > 0 && <Badge tone="danger">{late} {t('late')}</Badge>}</>} {...tile('waiting')} />
-        <Stat icon={Tag} tone="info" label={t('reserved')} value={reserved.length} foot={<span>{t('codRest')} {cod(reserved)}</span>} {...tile('reserved')} />
+        <Stat icon={Tag} tone="info" label={t('reserved')} value={reserved.length} foot={<span>COD {cod(reserved)}</span>} {...tile('reserved')} />
       </div>
       {view === 'sales' ? <SalesList key={param ?? ''} param={param} />
         : !data ? !error && <Skeleton rows={3} height={80} />
@@ -187,7 +187,7 @@ function DeliveringCard({ list, act, reload }: { list: CodParcel[]; act: Act; re
               <ParcelRow key={p.delivery_id} p={p} open={open === p.delivery_id} onToggle={() => setOpen(open === p.delivery_id ? null : p.delivery_id)} onPhotos={reload}
                 badges={<>
                   {p.cod_amount > 0
-                    ? <Badge tone="warn">{t('payCod')} {formatKip(p.cod_amount, phone)}</Badge>
+                    ? <Badge tone="warn">COD {formatKip(p.cod_amount, phone)}</Badge>
                     : <Badge tone="success" icon={CircleCheck}>{t('paid')} · {p.payment_type === 'transfer' ? t('bankTransfer') : t('cash')}</Badge>}
                   <DepositNote p={p} />
                   {!packed && <Badge tone="violet" icon={PackageOpen}>{t('stepPacking')}</Badge>}
@@ -225,7 +225,7 @@ function ReservedCard({ list, act, reload }: { list: CodParcel[]; act: Act; relo
             <ParcelRow key={p.delivery_id} p={p} open={open === p.delivery_id} onToggle={() => setOpen(open === p.delivery_id ? null : p.delivery_id)} onPhotos={reload}
               badges={<>
                 <DepositNote p={p} />
-                {p.cod_amount > 0 && <Badge tone="warn">{t('codRest')} {formatKip(p.cod_amount, phone)}</Badge>}
+                {p.cod_amount > 0 && <Badge tone="warn">COD {formatKip(p.cod_amount, phone)}</Badge>}
               </>}>
               <ReservedActions p={p} act={act} />
             </ParcelRow>
@@ -298,7 +298,7 @@ function WaitingCard({ waiting, onDone, onError }: { waiting: CodParcel[]; onDon
                   <input type="checkbox" disabled={disabled} checked={on}
                     onChange={(e) => setPicked((x) => (e.target.checked ? [...x, p.delivery_id] : x.filter((i) => i !== p.delivery_id)))} />
                   <ParcelSummary p={p} badges={<>
-                    <Badge tone="warn">{t('payCod')} {formatKip(p.cod_amount, phone)}</Badge>
+                    <Badge tone="warn">COD {formatKip(p.cod_amount, phone)}</Badge>
                     {p.late ? <Badge tone="danger" icon={TriangleExclamationPoint}>{t('late')}</Badge> : <Badge tone="success">{t('onTime')}</Badge>}
                     <DepositNote p={p} />
                     <span className="small muted">{t('receivedByBuyer')} {p.received_by_buyer_at ? dateTime(p.received_by_buyer_at, lang) : ''}</span>
