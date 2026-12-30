@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CircleX, HandCoins, PackageCheck, PackageX, Percent } from 'lucide-react';
+import { CircleX, HandCoins, PackageCheck, PackageX, Percent, Undo2 } from 'lucide-react';
 import { formatKip } from '@stock/shared';
 import { useApp } from '../lib/app';
 import { Field, Kip, Modal } from './ui';
@@ -113,13 +113,18 @@ export function BouncedButton({ name, price, paid, cod, busy, small, current, on
             <div className="summary-row"><span className="muted">{t('bouncedValue')}</span><b><Kip value={price} /></b></div>
             {pct > 0 && <div className="summary-row"><span className="muted">{pct}%</span><b><Kip value={share} /></b></div>}
             {paid > 0 && <div className="summary-row"><span className="muted">{t(deposit ? 'depositPaid' : 'paidFirst')}</span><b><Kip value={paid} /></b></div>}
-            {refund > 0 && <div className="summary-row"><span className="muted">{t('refundBuyer')}</span><b><Kip value={refund} /></b></div>}
             <div className="summary-row"><span className="muted">{t('bouncedProfit')}</span><b className="t-success"><Kip value={kept} /></b></div>
           </div>
           {extra > 0 && (
             <div className="collect-box" role="status">
               <span><HandCoins size={20} aria-hidden /> {t('bouncedMore')}</span>
               <b className="tnum"><Kip value={extra} /></b>
+            </div>
+          )}
+          {refund > 0 && (
+            <div className="collect-box is-refund" role="status">
+              <span><Undo2 size={20} aria-hidden /> {t('refundBuyer')}</span>
+              <b className="tnum"><Kip value={refund} /></b>
             </div>
           )}
         </div>

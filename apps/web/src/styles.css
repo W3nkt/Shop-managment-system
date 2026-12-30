@@ -952,8 +952,9 @@ label.parcel { cursor: pointer; }
 @media (max-width: 359px) { .parcel-steps.is-small :is(.pp-thumb, .pp-add) { width: 48px; height: 48px; } }
 .step-tell { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); text-align: center; font-size: 14px; }
 .step-tell span { display: block; font-size: 13px; color: var(--muted); }
-/* The one amount to ask the buyer for. */
+/* The one amount to ask the buyer for, or (blue) to pay back. */
 .collect-box { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px; border-radius: 16px; text-align: center; background: var(--warn-soft); border: 2px solid var(--warn); color: var(--warn); }
+.collect-box.is-refund { background: var(--info-soft); border-color: var(--info); color: var(--info); }
 .collect-box > span { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
 .collect-box > b { font-size: 34px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; }
 .parcel-actions.is-center { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   Banknote, CalendarDays, ChevronDown, CircleCheck, Clock, Hash, MapPin, MessageCircle, PackageX, ReceiptText, Search, Send, Tag,
-  Truck, TriangleExclamationPoint, Wallet,
+  Truck, TriangleExclamationPoint, Undo2, Wallet,
 } from 'lucide-react';
 import { formatKip, placeLabel, type CodParcel } from '@stock/shared';
 import { api } from '../lib/supabase';
@@ -16,7 +16,7 @@ import { CourierLogo } from '../components/CourierLogo';
 import { PhoneArt } from '../components/PhoneArt';
 import { GadgetIcon } from './Gadgets';
 import { SalesList, isOut, saleTotal } from './Sales';
-import { BouncedButton, CancelOrderButton, FinishBouncedButton } from '../components/CancelOrder';
+import { BouncedButton, CancelOrderButton, FinishBouncedButton, bounceSum } from '../components/CancelOrder';
 
 type View = 'reserved' | 'delivering' | 'waiting' | 'sales';
 const VIEWS: View[] = ['sales', 'delivering', 'waiting', 'reserved'];
@@ -225,6 +225,9 @@ function DeliveringCard({ list, act, reload }: { list: CodParcel[]; act: Act; re
   );
 }
 
+/** What goes back to the buyer of a parcel sent back: only when the whole bill was paid before sending. */
+const refundOf = (p: CodParcel) => bounceSum({ price: p.price, paid: Math.max(0, p.total - p.cod_amount), deposit: p.cod_amount > 0, pct: p.return_pct }).refund;
+
 /** Parcels sent back: on their way to the shop, with what the buyer still has to transfer. Shown until each is finished. */
 function ReturningCard({ list, act, reload }: { list: CodParcel[]; act: Act; reload: () => void }) {
   const { t } = useApp();
@@ -240,10 +243,11 @@ function ReturningCard({ list, act, reload }: { list: CodParcel[]; act: Act; rel
           <ParcelRow key={p.delivery_id} p={p} open={open === p.delivery_id} onToggle={() => setOpen(open === p.delivery_id ? null : p.delivery_id)} onPhotos={reload}
             badges={<>
               {p.return_due > 0 && <Badge tone="danger" icon={Wallet}>{t('bouncedAskPay').replace('{n}', formatKip(p.return_due, phone))}</Badge>}
+              {refundOf(p) > 0 && <Badge tone="info" icon={Undo2}>{t('refundBuyer')} {formatKip(refundOf(p), phone)}</Badge>}
               <DepositNote p={p} />
             </>}>
             <Alert tone="warn">
-              {p.return_due > 0 ? <><b>{t('bouncedAskPay').replace('{n}', formatKip(p.return_due))}{p.return_pct ? ` (${p.return_pct}%)` : ''}</b><div>{t('bouncedAskPayHint')}</div></> : t('bouncedWaitPhone')}
+              {p.return_due > 0 ? <><b>{t('bouncedAskPay').replace('{n}', formatKip(p.return_due))}{p.return_pct ? ` (${p.return_pct}%)` : ''}</b><div>{t('bouncedAskPayHint')}</div></> : <>{refundOf(p) > 0 && <b>{t('refundBuyer')} {formatKip(refundOf(p))}{p.return_pct ? ` (${t('shopKeeps')} ${p.return_pct}%)` : ''}</b>}<div>{t('bouncedWaitPhone')}</div></>}
             </Alert>
             <div className="parcel-actions is-center">
               <FinishBouncedButton name={p.product_name} extra={p.return_due} phone={p.kind === 'phone'}
