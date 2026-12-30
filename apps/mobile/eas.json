@@ -1,5 +1,12 @@
 {
   "cli": { "appVersionSource": "remote" },
-  "build": { "production": { "autoIncrement": true } },
+  "build": {
+    "production": { "autoIncrement": true },
+    "apk": {
+      "autoIncrement": true,
+      "distribution": "internal",
+      "android": { "buildType": "apk", "gradleCommand": ":app:assembleRelease -PreactNativeArchitectures=armeabi-v7a,arm64-v8a" }
+    }
+  },
   "submit": { "production": {} }
 }

@@ -1,22 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native';
+import {
+  ActivityIndicator, BackHandler, KeyboardAvoidingView, Linking, PermissionsAndroid, Platform, Pressable, StyleSheet, Text, useColorScheme, View,
+} from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { File, Paths } from 'expo-file-system';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import * as Sharing from 'expo-sharing';
 import TcpSocket from 'react-native-tcp-socket';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { printJob, privateAddress, type Connect } from './printer.ts';
 
 // The whole shop system is the web app; this app shows it and adds what a browser
-// on an iPad cannot do: print straight to the receipt printer on the Wi-Fi, and
+// on an iPad or Android phone cannot do: print straight to the receipt printer on the Wi-Fi, and
 // get notifications as an app. It works on any internet; only printing needs the Wi-Fi.
 const SITE = 'https://touvangshop.com';
 const ours = (url: string) => url === SITE || url.startsWith(`${SITE}/`);
 
+const android = Platform.OS === 'android';
+
+// Android does not say whether an address is for the page or for a frame in it, so
+// the frames the shop uses are named here: the sign-in check and the branch map.
+const ourFrame = (url: string) =>
+  url.startsWith('https://challenges.cloudflare.com/') || /^https:\/\/(maps|www)\.google\.com\/maps(\/embed\?|\?.*\boutput=embed\b)/.test(url);
+
 // Tells the page it runs in the app (apps/web/src/lib/nativeapp.ts reads this).
-const HELLO = 'window.TouvangApp = { version: 2 }; true;';
+// Android has no notifications yet: they need a Firebase project (README).
+const HELLO = `window.TouvangApp = { version: ${android ? 1 : 2}, os: '${Platform.OS}' }; true;`;
 
 const connect: Connect = (host, port, connected) =>
   TcpSocket.createConnection({ host, port }, connected) as unknown as ReturnType<Connect>;
@@ -76,6 +87,20 @@ export function App() {
     if (m.type === 'print') queue.current = queue.current.then(run); else void run();
   }, []);
 
+  // Android's Back goes one screen back; on the first screen it leaves the app.
+  const canGoBack = useRef(false);
+  useEffect(() => {
+    if (!android) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!canGoBack.current) return false;
+      web.current?.goBack();
+      return true;
+    });
+    // Without the camera allowed, Android's photo picker offers no "take a photo".
+    PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA).catch(() => {});
+    return () => back.remove();
+  }, []);
+
   // A tapped notification opens its screen, also when the tap started the app.
   const tapped = Notifications.useLastNotificationResponse();
   const loaded = useRef(false);
@@ -92,8 +117,8 @@ export function App() {
     openTapped();
   }, [tapped, openTapped]);
 
-  return (
-    <View style={[styles.fill, back]}>
+  const page = (
+    <>
       <StatusBar style="auto" />
       <WebView<object>
         key={round}
@@ -103,13 +128,15 @@ export function App() {
         originWhitelist={['*']} // every address comes to the check below
         onShouldStartLoadWithRequest={(r) => {
           // Frames inside the page: the map and the sign-in check.
-          if (r.isTopFrame === false || ours(r.url) || r.url === 'about:blank') return true;
+          if (r.isTopFrame === false || ours(r.url) || r.url.startsWith('about:') || (android && ourFrame(r.url))) return true;
           // Everything else (phone calls, WhatsApp, maps, contracts) opens outside.
           if (/^(https?|tel|mailto|whatsapp|fb-messenger):/i.test(r.url)) Linking.openURL(r.url).catch(() => {});
           return false;
         }}
         injectedJavaScriptBeforeContentLoaded={HELLO}
         onMessage={onMessage}
+        onNavigationStateChange={(n) => { canGoBack.current = n.canGoBack; }}
+        geolocationEnabled
         onLoadStart={() => { loaded.current = false; }}
         onLoadEnd={() => { loaded.current = true; openTapped(); }}
         setSupportMultipleWindows={false}
@@ -134,7 +161,17 @@ export function App() {
           </View>
         )}
       />
-    </View>
+    </>
+  );
+  // On an iPhone or iPad the page itself keeps clear of the edges. Android draws
+  // apps under its bars and the keyboard, so there the app keeps the page clear.
+  if (!android) return <View style={[styles.fill, back]}>{page}</View>;
+  return (
+    <SafeAreaProvider>
+      <SafeAreaView style={[styles.fill, back]}>
+        <KeyboardAvoidingView style={styles.fill} behavior="padding">{page}</KeyboardAvoidingView>
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 

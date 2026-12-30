@@ -6,7 +6,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
-    "build:ios": "npx eas-cli@latest build --platform ios --profile production --auto-submit"
+    "build:ios": "npx eas-cli@latest build --platform ios --profile production --auto-submit",
+    "build:android": "npx eas-cli@latest build --platform android --profile apk"
   },
   "dependencies": {
     "expo": "~58.1.5",
@@ -17,6 +18,7 @@
     "expo-status-bar": "~58.0.6",
     "react": "19.3.0",
     "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
     "react-native-tcp-socket": "6.4.3",
     "react-native-webview": "14.0.1"
   },

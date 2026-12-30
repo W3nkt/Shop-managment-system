@@ -9,4 +9,4 @@ export * from './laos';
 export * from './bcel';
 export * from './webpush';
 export * from './expopush';
-export * from './iosapp';
+export * from './staffapp';

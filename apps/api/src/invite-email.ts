@@ -3,7 +3,7 @@
 // Needs the RESEND_API_KEY secret and a sender on a domain verified in Resend
 // (EMAIL_FROM); without them the invite still works and the person signs in
 // from the shop's address as before.
-import { IOS_APP_URL as APP_URL, TESTFLIGHT_URL } from '@stock/shared';
+import { ANDROID_APP_URL, IOS_APP_URL } from '@stock/shared';
 
 export interface InviteEmail {
   to: string;
@@ -131,15 +131,16 @@ export function inviteHtml(m: InviteEmail): string {
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:28px 0 0;background:#F8FAFC;border:1px solid #E5E7EB;border-radius:14px;">
                 <tr>
                   <td style="padding:20px;">
-                    <p style="margin:0 0 8px;color:${INK};font-size:14px;font-weight:700;">ແອັບສຳລັບ iPhone ແລະ iPad · App for iPhone and iPad</p>
+                    <p style="margin:0 0 8px;color:${INK};font-size:14px;font-weight:700;">ດາວໂຫຼດແອັບ · Get the app</p>
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
                 ${steps([
-                  [`ຕິດຕັ້ງ <a href="${TESTFLIGHT_URL}" style="color:#4D7C0F;">TestFlight</a> ຂອງ Apple ກ່ອນ (ຟຣີ).`, 'First install Apple’s free TestFlight app.'],
-                  ['ກົດປຸ່ມລຸ່ມນີ້ໃນ iPhone ຫຼື iPad ແລ້ວກົດ Accept ແລະ Install.', 'Tap the button below on your iPhone or iPad, then Accept and Install.'],
+                  ['ກົດປຸ່ມຂອງໂທລະສັບທ່ານ ແລ້ວຕິດຕັ້ງແອັບ.', 'Tap the button for your phone and install the app.'],
+                  ['Android: ເປີດໄຟລ໌ທີ່ດາວໂຫຼດ ແລະ ອະນຸຍາດໃຫ້ຕິດຕັ້ງ ຖ້າໂທລະສັບຖາມ.', 'Android: open the downloaded file, and allow the install if your phone asks.'],
                   ['ເປີດແອັບ ແລ້ວເຂົ້າລະບົບດ້ວຍອີເມວນີ້.', 'Open the app and sign in with this email address.'],
                 ])}
                     </table>
-                    <p style="margin:14px 0 4px;text-align:center;"><a href="${APP_URL}" style="display:inline-block;background:${INK};color:#FFFFFF;text-decoration:none;font-size:15px;font-weight:700;line-height:1.3;padding:13px 28px;border-radius:12px;">ດາວໂຫຼດແອັບ · Get the app</a></p>
+                    <p style="margin:14px 0 4px;text-align:center;"><a href="${IOS_APP_URL}" style="display:inline-block;background:${INK};color:#FFFFFF;text-decoration:none;font-size:15px;font-weight:700;line-height:1.3;padding:13px 28px;border-radius:12px;">iPhone · iPad</a></p>
+                    <p style="margin:14px 0 4px;text-align:center;"><a href="${ANDROID_APP_URL}" style="display:inline-block;background:${INK};color:#FFFFFF;text-decoration:none;font-size:15px;font-weight:700;line-height:1.3;padding:13px 28px;border-radius:12px;">Android</a></p>
                   </td>
                 </tr>
               </table>
@@ -147,7 +148,8 @@ export function inviteHtml(m: InviteEmail): string {
               <p style="margin:24px 0 0;color:#6B7280;font-size:12px;line-height:1.6;">
                 ຖ້າປຸ່ມບໍ່ເຮັດວຽກ, ເປີດລິ້ງນີ້ · If the button does not work, open this link:<br>
                 ເຂົ້າສູ່ລະບົບ · Sign in: <a href="${esc(link)}" style="color:#4D7C0F;word-break:break-all;">${esc(link)}</a><br>
-                ແອັບ · App: <a href="${APP_URL}" style="color:#4D7C0F;word-break:break-all;">${APP_URL}</a>
+                iPhone · iPad: <a href="${IOS_APP_URL}" style="color:#4D7C0F;word-break:break-all;">${IOS_APP_URL}</a><br>
+                Android: <a href="${ANDROID_APP_URL}" style="color:#4D7C0F;word-break:break-all;">${ANDROID_APP_URL}</a>
               </p>
             </td>
           </tr>
@@ -184,10 +186,10 @@ export function inviteText(m: InviteEmail): string {
     'ໃສ່ລະຫັດທີ່ພວກເຮົາສົ່ງໄປອີເມວນີ້. ບໍ່ຕ້ອງມີລະຫັດຜ່ານ.',
     'Type the code we email to this address. No password needed.',
     '',
-    'ແອັບສຳລັບ iPhone ແລະ iPad · App for iPhone and iPad',
-    `1. ຕິດຕັ້ງ TestFlight · Install TestFlight: ${TESTFLIGHT_URL}`,
-    `2. ດາວໂຫຼດແອັບ · Get the app: ${APP_URL}`,
-    '3. ເຂົ້າລະບົບດ້ວຍອີເມວນີ້ · Sign in with this email address.',
+    'ດາວໂຫຼດແອັບ · Get the app',
+    `iPhone · iPad: ${IOS_APP_URL}`,
+    `Android: ${ANDROID_APP_URL}`,
+    'ເຂົ້າລະບົບດ້ວຍອີເມວນີ້ · Sign in with this email address.',
     '',
     `${SHOP} · Developed by Jongka Lab (${DEVELOPER_URL})`,
   ].join('\n');

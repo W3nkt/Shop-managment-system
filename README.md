@@ -95,7 +95,7 @@ The hourly COD alert does not run by itself locally. To test it, put
 `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in
 `.dev.vars` and open <http://localhost:8787/cdn-cgi/local/scheduled>.
 
-## iPad and iPhone app
+## iPad, iPhone and Android app
 
 `apps/mobile` (Expo) shows touvangshop.com full screen and adds direct printing, app
 notifications (through Expo's push service) and the iOS share sheet. It works on any internet
@@ -111,7 +111,18 @@ npm run typecheck
 npx eas-cli@latest login
 npx eas-cli@latest init   # once: links the project to your Expo account
 npm run build:ios         # builds in the cloud (no Mac) and sends it to TestFlight
+npm run build:android     # builds an APK in the cloud (Expo keeps the signing key)
 ```
+
+The links staff get (Settings, the invitation email) are in `packages/shared/src/staffapp.ts`.
+The App Store app is published in Laos only. The Android link always gives the
+newest GitHub release's `touvang-shop.apk`, so to publish a new APK, download it from Expo
+under that name and run `gh release create android-v1.1.1 touvang-shop.apk`. Every
+later release must carry the file too, or the link breaks.
+
+Android notifications are not set up: they need a Firebase project (its
+`google-services.json` in the app and its key in Expo), then `version: 2` in
+`apps/mobile/src/App.tsx` and a new build.
 
 ### Apple's review account
 

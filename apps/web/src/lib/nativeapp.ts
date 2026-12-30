@@ -1,16 +1,18 @@
-// The Touvang Shop app for iPad and iPhone (apps/mobile) shows this web app and
+// The Touvang Shop app for iPad, iPhone and Android (apps/mobile) shows this web app and
 // adds what Safari cannot do: a direct connection to the receipt printer.
 import type { PrintProblem } from '@stock/shared';
 
 declare global {
   interface Window {
-    TouvangApp?: { version: number };
+    TouvangApp?: { version: number; os?: string };
     ReactNativeWebView?: { postMessage(m: string): void };
   }
 }
 
 /** The app's own notifications, from its version 2 on. */
 export const appHasPush = () => inApp() && window.TouvangApp!.version >= 2;
+/** The Android app, which has no notifications yet. */
+export const inAndroidApp = () => inApp() && window.TouvangApp!.os === 'android';
 export const inApp = () => !!window.TouvangApp && !!window.ReactNativeWebView;
 
 let last = 0;

@@ -9,7 +9,8 @@
     "icon": "./assets/icon.png",
     "plugins": [["expo-notifications", { "mode": "production" }]],
     "platforms": [
-      "ios"
+      "ios",
+      "android"
     ],
     "ios": {
       "bundleIdentifier": "com.touvangshop.app",
@@ -24,6 +25,23 @@
         "NSPhotoLibraryAddUsageDescription": "Touvang Shop saves pictures of receipts to your photos.",
         "NSLocationWhenInUseUsageDescription": "Touvang Shop uses your location to set a branch's place on the map."
       }
+    },
+    "android": {
+      "package": "com.touvangshop.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon-android.png",
+        "backgroundColor": "#0D1217"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
+      ],
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
     },
     "extra": {
       "eas": {
