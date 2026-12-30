@@ -162,6 +162,7 @@ const LO: Record<string, string> = {
   'add a photo of the parcel packed or on its way first': 'ເພີ່ມຮູບຕອນແພັກແລ້ວ ຫຼື ຕອນກຳລັງສົ່ງກ່ອນ',
   'take the photo of the packed parcel first': 'ຖ່າຍຮູບພັດສະດຸທີ່ແພັກແລ້ວກ່ອນ',
   'the photo is of the packed parcel or of the delivery': 'ຮູບຕ້ອງເປັນຮູບຕອນແພັກ ຫຼື ຕອນສົ່ງ',
+  'this parcel is coming back: finish it in the parcel list': 'ພັດສະດຸນີ້ກຳລັງຕີກັບ: ກົດສຳເລັດໃນລາຍການພັດສະດຸ',
   'photo not found': 'ບໍ່ພົບຮູບ',
   'only the person who added the photo or an admin can delete it': 'ສະເພາະຄົນທີ່ເພີ່ມຮູບ ຫຼື ຜູ້ດູແລລຶບໄດ້',
   'the buyer has the parcel: keep at least one photo of it packed or on its way': 'ລູກຄ້າໄດ້ຮັບພັດສະດຸແລ້ວ: ຕ້ອງເກັບຮູບຕອນແພັກ ຫຼື ຕອນສົ່ງໄວ້ຢ່າງໜ້ອຍ 1 ຮູບ',
@@ -230,7 +231,7 @@ const LO: Record<string, string> = {
 const DEVICE_STATES = ['incoming', 'intake', 'in_stock', 'reserved', 'out_for_delivery', 'sold', 'quarantine', 'returned', 'in_repair', 'supplier_return', 'written_off'] as const;
 const STATES: Record<string, string> = {
   ...Object.fromEntries(DEVICE_STATES.map((s) => [s, TEXT.lo[`st_${s}`]])),
-  packed: 'ແພັກແລ້ວ', received_by_buyer: 'ລູກຄ້າຮັບແລ້ວ', completed: 'ສຳເລັດ', failed: 'ສົ່ງບໍ່ສຳເລັດ', returning: 'ກຳລັງສົ່ງຄືນ', delivered: 'ສົ່ງຮອດແລ້ວ',
+  packed: 'ແພັກແລ້ວ', received_by_buyer: 'ລູກຄ້າຮັບແລ້ວ', completed: 'ສຳເລັດ', failed: 'ສົ່ງບໍ່ສຳເລັດ', returning: 'ກຳລັງຕີກັບ', delivered: 'ສົ່ງຮອດແລ້ວ',
   none: 'ບໍ່ມີ', expired: 'ໝົດອາຍຸແລ້ວ', pending: 'ຍັງບໍ່ທັນເລີ່ມ', void: 'ໃຊ້ບໍ່ໄດ້ແລ້ວ', cancelled: 'ຍົກເລີກແລ້ວ',
 };
 

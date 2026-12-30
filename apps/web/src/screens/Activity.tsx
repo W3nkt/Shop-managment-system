@@ -223,7 +223,7 @@ function headline(g: ActivityGroup, t: T, lang: Lang): { title: string; detail?:
   const parcel = g.items.find((i) => i.entity === 'deliveries' && i.op === 'update' && changed(i, 'status'));
   if (parcel) {
     const ok = parcel.row?.status === 'received_by_buyer' || parcel.row?.status === 'completed';
-    return { title: ok ? t('actParcelReceived') : t('actParcelFailed'), detail: join(bill(parcel), parcel.ref.courier, str(parcel.row?.tracking_no)) };
+    return { title: ok ? t('actParcelReceived') : parcel.row?.status === 'returning' ? t('markFailed') : t('actParcelFailed'), detail: join(bill(parcel), parcel.ref.courier, str(parcel.row?.tracking_no)) };
   }
   const gBack = g.items.find((i) => i.entity === 'order_gadgets' && i.op === 'update' && changed(i, 'refunded_at') && i.row?.refunded_at);
   if (gBack) return { title: t('actGadgetReturn'), detail: join(bill(gBack), gBack.ref.gadget, str(gBack.row?.return_reason)) };

@@ -1,21 +1,22 @@
 import { useState, type ReactNode } from 'react';
 import {
-  Banknote, ChevronDown, CircleCheck, Clock, Hash, MapPin, MessageCircle, PackageOpen, ReceiptText, Search, Send, Tag,
+  Banknote, CalendarDays, ChevronDown, CircleCheck, Clock, Hash, MapPin, MessageCircle, PackageX, ReceiptText, Search, Send, Tag,
   Truck, TriangleExclamationPoint, Wallet,
 } from 'lucide-react';
 import { formatKip, placeLabel, type CodParcel } from '@stock/shared';
 import { api } from '../lib/supabase';
-import { dateTime, useApp, useLoad } from '../lib/app';
+import { dateTime, shortDate, useApp, useLoad } from '../lib/app';
+import { dayCount } from '../lib/status';
 import { navigate } from '../lib/router';
 import { waNumber } from '../lib/whatsapp';
 import { Alert, Badge, CardHead, EmptyState, Field, PageHeader, Skeleton, Stat, toast, usePhone } from '../components/ui';
-import { ParcelTimeline, ReceivedButton, hasProof } from '../components/ParcelSteps';
+import { ParcelTimeline, ReceivedButton } from '../components/ParcelSteps';
 import { WhatsAppIcon } from '../components/WhatsAppIcon';
 import { CourierLogo } from '../components/CourierLogo';
 import { PhoneArt } from '../components/PhoneArt';
 import { GadgetIcon } from './Gadgets';
 import { SalesList, isOut, saleTotal } from './Sales';
-import { CancelOrderButton } from '../components/CancelOrder';
+import { BouncedButton, CancelOrderButton, FinishBouncedButton } from '../components/CancelOrder';
 
 type View = 'reserved' | 'delivering' | 'waiting' | 'sales';
 const VIEWS: View[] = ['sales', 'delivering', 'waiting', 'reserved'];
@@ -56,6 +57,18 @@ function useParcelList(all: CodParcel[]) {
   return { shown: found.slice(0, limit), search, more };
 }
 
+/** The day it was sold and how many days ago, by the shop's calendar. */
+function SoldOn({ at }: { at: string }) {
+  const { t, lang } = useApp();
+  const shopDay = (d: string | number) => Date.parse(new Date(d).toLocaleDateString('en-CA', { timeZone: 'Asia/Vientiane' }));
+  const days = Math.max(0, Math.round((shopDay(Date.now()) - shopDay(at)) / 86400000));
+  return (
+    <span className="small muted parcel-sold">
+      <CalendarDays size={13} aria-hidden /> {t('soldOnDay').replace('{d}', shortDate(at, lang))} · <b>{days ? t('soldAgo').replace('{n}', dayCount(days, t)) : t('soldToday')}</b>
+    </span>
+  );
+}
+
 /** A parcel in one short row: the phone as it looks, who carries it and where to, and the money. */
 function ParcelSummary({ p, badges }: { p: CodParcel; badges: ReactNode }) {
   const { t, lang, branch, me } = useApp();
@@ -69,6 +82,7 @@ function ParcelSummary({ p, badges }: { p: CodParcel; badges: ReactNode }) {
         <b>{p.product_name}{p.kind === 'phone' && p.gadget_qty > 0 ? <span className="muted"> + {p.gadget_qty} {t('gadgetsShort')}</span> : null}</b>
         <span className="small muted">{[p.receiver_name, showBranch ? p.branch_name : null].filter(Boolean).join(' · ')}</span>
         {p.receiver_phone && <span className="small muted mono parcel-tel">{p.receiver_phone}</span>}
+        <SoldOn at={p.ordered_at ?? p.sent_at} />
       </span>
       <span className="parcel-to">
         <CourierLogo name={p.courier} size={28} />
@@ -131,6 +145,7 @@ export function CodScreen({ param }: { param: string | null }) {
   const parcels = [...(data?.parcels ?? [])].sort((a, b) => day(b) - day(a));
   const reserved = parcels.filter((p) => p.status === 'packed');
   const delivering = parcels.filter((p) => p.status === 'out_for_delivery');
+  const returning = parcels.filter((p) => p.status === 'returning');
   const waiting = parcels.filter((p) => p.status === 'received_by_buyer');
   const late = waiting.filter((p) => p.late).length;
   // Today's orders, COD ones too: the card's number and its total are of these same sales.
@@ -156,7 +171,8 @@ export function CodScreen({ param }: { param: string | null }) {
       <div className="stats cod-tiles">
         <Stat icon={ReceiptText} tone="accent" label={`${t('salesLog')} · ${t('today')}`} value={soldToday?.length ?? '–'}
           foot={soldToday && <span>{t('total')} {formatKip(soldToday.reduce((a, s) => a + saleTotal(s), 0))}</span>} {...tile('sales')} />
-        <Stat icon={Truck} tone="violet" label={t('delivering')} value={delivering.length} foot={<span>COD {cod(delivering)}</span>} {...tile('delivering')} />
+        <Stat icon={Truck} tone="violet" label={t('delivering')} value={delivering.length} 
+          foot={<><span>COD {cod(delivering)}</span>{returning.length > 0 && <Badge tone="danger">{returning.length} {t('markFailed')}</Badge>}</>} {...tile('delivering')} />
         <Stat icon={late ? TriangleExclamationPoint : Wallet} tone={late ? 'danger' : 'warn'} label={t('waitingCod')} value={waiting.length}
           foot={<><span>{cod(waiting)}</span>{late > 0 && <Badge tone="danger">{late} {t('late')}</Badge>}</>} {...tile('waiting')} />
         <Stat icon={Tag} tone="info" label={t('reserved')} value={reserved.length} foot={<span>COD {cod(reserved)}</span>} {...tile('reserved')} />
@@ -164,7 +180,10 @@ export function CodScreen({ param }: { param: string | null }) {
       {view === 'sales' ? <SalesList key={param ?? ''} param={param} />
         : !data ? !error && <Skeleton rows={3} height={80} />
         : view === 'waiting' ? <WaitingCard key="waiting" waiting={waiting} onDone={reload} onError={setErr} />
-        : view === 'delivering' ? <DeliveringCard key="delivering" list={delivering} act={act} reload={reload} />
+        : view === 'delivering' ? <>
+          {returning.length > 0 && <ReturningCard key="returning" list={returning} act={act} reload={reload} />}
+          <DeliveringCard key="delivering" list={delivering} act={act} reload={reload} />
+        </>
         : <ReservedCard key="reserved" list={reserved} act={act} reload={reload} />}
     </>
   );
@@ -182,7 +201,6 @@ function DeliveringCard({ list, act, reload }: { list: CodParcel[]; act: Act; re
         {search}
         <ul className="parcel-list">
           {shown.map((p) => {
-            const packed = hasProof(p.photos);
             return (
               <ParcelRow key={p.delivery_id} p={p} open={open === p.delivery_id} onToggle={() => setOpen(open === p.delivery_id ? null : p.delivery_id)} onPhotos={reload}
                 badges={<>
@@ -190,14 +208,12 @@ function DeliveringCard({ list, act, reload }: { list: CodParcel[]; act: Act; re
                     ? <Badge tone="warn">COD {formatKip(p.cod_amount, phone)}</Badge>
                     : <Badge tone="success" icon={CircleCheck}>{t('paid')} · {p.payment_type === 'transfer' ? t('bankTransfer') : t('cash')}</Badge>}
                   <DepositNote p={p} />
-                  {!packed && <Badge tone="violet" icon={PackageOpen}>{t('stepPacking')}</Badge>}
                 </>}>
-                {!packed && !phone && <p className="field-hint t-warn" style={{ textAlign: 'center' }}>{t('needPackedPhoto')}</p>}
                 <div className="parcel-actions is-center">
-                  <ReceivedButton small name={p.product_name} cod={p.cod_amount > 0} disabled={!packed} title={packed ? undefined : t('needPackedPhoto')}
+                  <ReceivedButton small name={p.product_name} cod={p.cod_amount > 0}
                     onConfirm={() => act(() => api.markReceivedByBuyer(p.delivery_id), `${t('receivedByBuyer')} ✓`)} />
-                  <CancelOrderButton small name={p.product_name} reserved={false} paid={Math.max(0, (p.total ?? 0) - p.cod_amount)}
-                    onConfirm={(pct) => act(() => api.markDeliveryFailed(p.delivery_id, undefined, pct), `${t('markFailed')} ✓`)} />
+                  <BouncedButton small name={p.product_name} price={p.price} cod={p.cod_amount} paid={Math.max(0, (p.total ?? 0) - p.cod_amount)}
+                    onConfirm={(pct) => act(() => api.markDeliveryReturned(p.delivery_id, pct), `${t('markFailed')} ✓`)} />
                 </div>
               </ParcelRow>
             );
@@ -205,6 +221,40 @@ function DeliveringCard({ list, act, reload }: { list: CodParcel[]; act: Act; re
         </ul>
         {more}
       </>}
+    </section>
+  );
+}
+
+/** Parcels sent back: on their way to the shop, with what the buyer still has to transfer. Shown until each is finished. */
+function ReturningCard({ list, act, reload }: { list: CodParcel[]; act: Act; reload: () => void }) {
+  const { t } = useApp();
+  const phone = usePhone();
+  const { shown, search, more } = useParcelList(list);
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <section className="card">
+      <CardHead icon={PackageX} tone="danger" title={t('markFailed')} actions={<Badge tone="danger">{list.length}</Badge>} />
+      {search}
+      <ul className="parcel-list">
+        {shown.map((p) => (
+          <ParcelRow key={p.delivery_id} p={p} open={open === p.delivery_id} onToggle={() => setOpen(open === p.delivery_id ? null : p.delivery_id)} onPhotos={reload}
+            badges={<>
+              {p.return_due > 0 && <Badge tone="danger" icon={Wallet}>{t('bouncedAskPay').replace('{n}', formatKip(p.return_due, phone))}</Badge>}
+              <DepositNote p={p} />
+            </>}>
+            <Alert tone="warn">
+              {p.return_due > 0 ? <><b>{t('bouncedAskPay').replace('{n}', formatKip(p.return_due))}{p.return_pct ? ` (${p.return_pct}%)` : ''}</b><div>{t('bouncedAskPayHint')}</div></> : t('bouncedWaitPhone')}
+            </Alert>
+            <div className="parcel-actions is-center">
+              <FinishBouncedButton name={p.product_name} extra={p.return_due} phone={p.kind === 'phone'}
+                onConfirm={(problem) => act(() => api.finishDeliveryReturned(p.delivery_id, problem), `${t('bouncedDone')} ✓`)} />
+              <BouncedButton small name={p.product_name} price={p.price} cod={p.cod_amount} paid={Math.max(0, p.total - p.cod_amount)} current={p.return_pct}
+                onConfirm={(pct) => act(() => api.markDeliveryReturned(p.delivery_id, pct), t('saved'))} />
+            </div>
+          </ParcelRow>
+        ))}
+      </ul>
+      {more}
     </section>
   );
 }
@@ -251,7 +301,7 @@ function ReservedActions({ p, act }: { p: CodParcel; act: Act }) {
           <input className="mono" value={tracking} onChange={(e) => setTracking(e.target.value)} autoComplete="off" />
         </Field>
         <button className="btn sm primary"><Send size={16} /> {t('shipNow')}</button>
-        <CancelOrderButton small name={p.product_name} reserved paid={Math.max(0, (p.total ?? 0) - p.cod_amount)}
+        <CancelOrderButton small name={p.product_name} paid={Math.max(0, (p.total ?? 0) - p.cod_amount)}
           onConfirm={(pct) => act(() => api.markDeliveryFailed(p.delivery_id, 'reservation cancelled', pct), t('reserveCancelled'))} />
       </form>
     </>

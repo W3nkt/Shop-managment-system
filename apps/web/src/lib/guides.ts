@@ -282,7 +282,7 @@ export const GUIDES: Guide[] = [
       { tab: 'scan', at: imeiBox, text: 'ເປີດເຄື່ອງດ້ວຍ IMEI.' },
       { at: { key: 'online' }, tap: true, text: 'ເລືອກ {online}: ສົ່ງຜ່ານບໍລິສັດຂົນສົ່ງ.' },
       { at: { key: 'payment', in: '.field' }, text: 'ເລືອກ {payment}. COD: ບໍລິສັດຂົນສົ່ງເກັບເງິນຈາກລູກຄ້າ ແລ້ວໂອນໃຫ້ຮ້ານ.' },
-      { at: { key: 'orderDeposit', in: '.field' }, text: 'ລູກຄ້າຈ່າຍ{orderDeposit}ກ່ອນ (ເຊັ່ນ 500,000 ກີບ): ໃສ່ຈຳນວນນີ້. ສ່ວນທີ່ເຫຼືອ ({codRest}) ບໍລິສັດຂົນສົ່ງເກັບແບບ COD. ມີສະເພາະເມື່ອເລືອກ COD.' },
+      { at: { key: 'orderDeposit', in: '.field' }, text: 'ລູກຄ້າຈ່າຍ{orderDeposit}ກ່ອນ (ເຊັ່ນ 500,000 ກີບ): ໃສ່ຈຳນວນນີ້. ສ່ວນທີ່ເຫຼືອ ບໍລິສັດຂົນສົ່ງເກັບແບບ COD. ມີສະເພາະເມື່ອເລືອກ COD.' },
       { at: { key: 'reserveOrder', in: '.switch-row' }, text: '{reserveOrder}: ລູກຄ້າຈອງໄວ້ ແຕ່ຍັງບໍ່ສົ່ງ. ເຄື່ອງຢູ່ຮ້ານເປັນ {reserved}, ຂາຍໃຫ້ຄົນອື່ນບໍ່ໄດ້.' },
       { at: { key: 'courier', in: '.line-section' }, text: 'ເລືອກ {courier}.' },
       { at: { key: 'buyerPhone', in: '.field' }, text: 'ໃສ່ {buyerPhone} (ບັງຄັບ) ແລະ {buyerName}.' },
@@ -344,7 +344,7 @@ export const GUIDES: Guide[] = [
     steps: [
       { tab: 'cod', at: { sel: '.stats' }, text: 'ແຕະກ່ອງເທິງສຸດເພື່ອເລືອກລາຍການ: {reserved}, {delivering}, {waitingCod} ຫຼື {salesLog}.' },
       { tab: 'cod', param: 'reserved', at: { key: 'reservedOrders', in: '.card' }, text: '{reservedOrders}: ລູກຄ້າຈ່າຍມັດຈຳແລ້ວ, ເຄື່ອງຍັງຢູ່ຮ້ານ. ພ້ອມສົ່ງ: ແຕະພັດສະດຸ, ໃສ່ {trackingNo} (ບໍ່ບັງຄັບ) ແລ້ວແຕະ {shipNow}. ລູກຄ້າຍົກເລີກ: {cancelReserve}.' },
-      { tab: 'cod', param: 'delivering', at: { sel: '.parcel-list, .card' }, text: 'ພັດສະດຸທີ່ {delivering}: ແຕະພັດສະດຸເພື່ອເປີດ. ໃນໂທລະສັບ ແຕະໄອຄອນຂັ້ນຕອນເພື່ອເບິ່ງຊື່ ແລະ ວັນທີ. ເມື່ອລູກຄ້າໄດ້ຮັບແລ້ວ ແຕະ {receivedByBuyer}. ຕ້ອງມີຮູບຕອນແພັກແລ້ວ ຫຼື ຕອນກຳລັງສົ່ງກ່ອນ; ຮູບຂັ້ນຕອນອື່ນບໍ່ບັງຄັບ. ສົ່ງບໍ່ໄດ້: {markFailed}.' },
+      { tab: 'cod', param: 'delivering', at: { sel: '.parcel-list, .card' }, text: 'ພັດສະດຸທີ່ {delivering}: ແຕະພັດສະດຸເພື່ອເປີດ. ໃນໂທລະສັບ ແຕະໄອຄອນຂັ້ນຕອນເພື່ອເບິ່ງຊື່ ແລະ ວັນທີ. ເມື່ອລູກຄ້າໄດ້ຮັບແລ້ວ ແຕະ {receivedByBuyer}. ຮູບບໍ່ບັງຄັບ. ລູກຄ້າບໍ່ຮັບ: {markFailed}. ມັດຈຳເປັນກຳໄລຂອງຮ້ານ, ແລະ ຄິດເພີ່ມໄດ້ 15, 20 ຫຼື 30% ຂອງມູນຄ່າໂທລະສັບ (ນັບລວມມັດຈຳ). ທວງລູກຄ້າໃຫ້ໂອນ, ແລ້ວແຕະ {bouncedFinish}: ເຄື່ອງບໍ່ມີບັນຫາກັບເຂົ້າສາງ, ມີບັນຫາເຂົ້າສ້ອມແປງ.' },
       { tab: 'cod', param: 'waiting', at: { key: 'waitingCod', in: '.card' }, text: '{waitingCod}: ລູກຄ້າໄດ້ຮັບແລ້ວ, ລໍຖ້າເງິນຈາກບໍລິສັດຂົນສົ່ງ. ເກີນ 2 ມື້ ຈະເປັນ {lateTitle}.' },
       { at: { key: 'recordTransfer', in: '.card' }, text: 'ເມື່ອໄດ້ຮັບເງິນໂອນ: {pickParcels}, ໃສ່ {amountReceived} ແລ້ວແຕະ {save}. ພັດສະດຸເຫຼົ່ານັ້ນຈະສຳເລັດ ແລະ ນັບເຂົ້າລາຍຮັບ.' },
       { tab: 'cod', param: 'sales', at: { key: 'salesLog', in: '.card' }, text: '{salesLog}: ທຸກບິນໃນຊ່ວງທີ່ເລືອກ, ໜ້າລະ 10 ລາຍການ. ແຕະ {pageNext} ຫຼື {pagePrev} ເພື່ອເບິ່ງໜ້າອື່ນ. ເຄື່ອງທີ່ລູກຄ້າສົ່ງຄືນຍັງຢູ່ໃນລາຍການ ແຕ່ບໍ່ນັບເຂົ້າລາຍຮັບ.' },

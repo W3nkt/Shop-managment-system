@@ -130,6 +130,12 @@ export function createApi(baseUrl: string, getToken: () => Promise<string | null
     /** keepPct: the share (0 to 100) of what was paid before sending that the shop keeps. */
     markDeliveryFailed: (deliveryId: string, note?: string, keepPct = 0) =>
       post<{ ok: true }>(`/deliveries/${deliveryId}/failed`, { note, keep_pct: keepPct }),
+    /** The buyer sent the parcel back; it stays in the list until finished. feePct: 0 (the deposit only), 15, 20 or 30% of the phone's price, the deposit counted in. */
+    markDeliveryReturned: (deliveryId: string, feePct = 0) =>
+      post<{ kept: number; extra: number; refund: number }>(`/deliveries/${deliveryId}/returned`, { fee_pct: feePct }),
+    /** Back in the shop, and what the buyer owed is paid. problem: to repair; none: back on sale. */
+    finishDeliveryReturned: (deliveryId: string, problem?: string) =>
+      post<{ kept: number; extra: number; refund: number }>(`/deliveries/${deliveryId}/returned/finish`, { problem }),
     /** A reserved order goes out: the parcel and the phone are on their way. */
     shipReserved: (deliveryId: string, trackingNo?: string) => post<{ ok: true }>(`/deliveries/${deliveryId}/ship`, { tracking_no: trackingNo }),
     // Gadgets: counted per branch, apart from the phones.

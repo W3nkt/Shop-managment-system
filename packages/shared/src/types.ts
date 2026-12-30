@@ -201,6 +201,7 @@ export interface CodParcel {
   payment_type: PaymentType;
   price: number; // sale price after discount
   sent_at: string;
+  ordered_at: string; // the day it was sold; sent_at of a reserved order is the day it went out
   receiver_name: string | null;
   receiver_phone: string | null;
   province: string | null; // Lao name
@@ -212,6 +213,9 @@ export interface CodParcel {
   gadget_qty: number; // gadgets in the parcel with the phone
   photos: ParcelPhoto[];
   late: boolean;
+  returning_at: string | null; // the buyer sent it back, not finished yet
+  return_pct: number; // the share of the phone's price charged: 0, 15, 20 or 30
+  return_due: number; // still to be transferred by the buyer
 }
 
 /** An in-store sale: the buyer takes the phone now. Cash is for in-store only. */

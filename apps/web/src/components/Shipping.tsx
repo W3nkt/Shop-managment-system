@@ -51,7 +51,7 @@ export function ModeCards({ mode, onPick }: { mode: SellMode; onPick: (m: SellMo
 /** Cash is for the shop; COD for online. */
 export function payOptions(online: boolean, t: (k: TextKey) => string): { id: PaymentType; label: string; icon: LucideIcon }[] {
   return online
-    ? [{ id: 'transfer', label: t('bankTransfer'), icon: Landmark }, { id: 'cod', label: t('payCod'), icon: HandCoins }]
+    ? [{ id: 'transfer', label: t('bankTransfer'), icon: Landmark }, { id: 'cod', label: 'COD', icon: HandCoins }]
     : [{ id: 'cash', label: t('cash'), icon: Banknote }, { id: 'transfer', label: t('bankTransfer'), icon: Landmark }];
 }
 /** The payment that still fits after switching between the shop and online. */

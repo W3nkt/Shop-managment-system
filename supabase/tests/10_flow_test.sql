@@ -149,11 +149,6 @@ reset role; select pg_temp.as_user(4); set role authenticated;
 select pg_temp.check((select count(*) from customers) = 0, 'Branch B staff cannot see Branch A customers');
 reset role; select pg_temp.as_user(3); set role authenticated;
 select pg_temp.check((select status from devices where imei = '356938035643809') = 'out_for_delivery', 'courier order puts the phone out for delivery');
-do $$ begin
-  perform mark_received_by_buyer((select id from deliveries order by sent_at desc limit 1));
-  raise exception 'should not get here';
-exception when sqlstate '22023' then raise notice 'ok: no "received" without the packed photo';
-end $$;
 insert into storage.objects (bucket_id, name) values ('parcel-photos', :'delivery_id' || '/packed-box1.jpg');
 select add_delivery_photo(:'delivery_id', 'packed', :'delivery_id' || '/packed-box1.jpg');
 select mark_received_by_buyer(:'delivery_id');

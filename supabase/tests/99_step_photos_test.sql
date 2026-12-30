@@ -1,4 +1,4 @@
--- Photos on each step of a parcel, deleting them, and what "received by buyer" needs.
+-- Photos on each step of a parcel, deleting them.
 \set ON_ERROR_STOP 1
 reset role;
 select set_config('test.a', 'b0000000-0000-0000-0000-00000000000a', false);
@@ -12,10 +12,6 @@ insert into storage.objects (bucket_id, name) values ('parcel-photos', :'d' || '
   ('parcel-photos', :'d' || '/completed-1.jpg'), ('parcel-photos', :'d' || '/packed-1.jpg');
 select pg_temp.as_user(3); set role authenticated;
 select add_delivery_photo(:'d', 'completed', :'d' || '/completed-1.jpg');
-do $$ begin
-  perform mark_received_by_buyer(current_setting('test.d')::uuid);
-  raise exception 'FAILED: received with only a completed photo';
-exception when sqlstate '22023' then null; end $$;
 select add_delivery_photo(:'d', 'delivering', :'d' || '/delivering-1.jpg') -> 1 ->> 'id' as p1 \gset
 select pg_temp.check(jsonb_array_length(remove_delivery_photo(:'d', :'p1') -> 'photos') = 1, 'the person who added a photo deletes it');
 delete from storage.objects where bucket_id = 'parcel-photos' and name = :'d' || '/delivering-1.jpg';
@@ -34,7 +30,7 @@ do $$ begin
 exception when sqlstate '42501' then null; end $$;
 select mark_received_by_buyer(:'d');
 reset role;
-select pg_temp.check((select status = 'received_by_buyer' from deliveries where id = :'d'), 'a photo on its way is enough to be received');
+select pg_temp.check((select status = 'received_by_buyer' from deliveries where id = :'d'), 'the buyer has it');
 select pg_temp.as_user(2); set role authenticated;
 do $$ begin
   perform remove_delivery_photo(current_setting('test.d')::uuid, current_setting('test.p')::uuid);

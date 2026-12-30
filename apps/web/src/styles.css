@@ -933,7 +933,7 @@ label.parcel { cursor: pointer; }
 .parcel-open { display: flex; flex-direction: column; gap: 14px; padding: 12px 14px 14px; border-top: 1px dashed var(--border); }
 .parcel-open .parcel-actions.reserve-ship { flex: none; }
 /* Packed → on the way → with the buyer → completed: a line through four dots. */
-.parcel-steps { list-style: none; margin: 4px 0 2px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.parcel-steps { list-style: none; margin: 4px 0 2px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .parcel-steps li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; padding: 0 4px; text-align: center; font-size: 13px; line-height: 1.35; }
 .parcel-steps li + li::before { content: ''; position: absolute; top: 55px; right: 50%; width: 100%; height: 3px; background: var(--border-strong); }
 .parcel-steps li.is-done + li::before, .parcel-steps li.is-now::before { background: var(--success); }
@@ -952,6 +952,10 @@ label.parcel { cursor: pointer; }
 @media (max-width: 359px) { .parcel-steps.is-small :is(.pp-thumb, .pp-add) { width: 48px; height: 48px; } }
 .step-tell { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); text-align: center; font-size: 14px; }
 .step-tell span { display: block; font-size: 13px; color: var(--muted); }
+/* The one amount to ask the buyer for. */
+.collect-box { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 16px; border-radius: 16px; text-align: center; background: var(--warn-soft); border: 2px solid var(--warn); color: var(--warn); }
+.collect-box > span { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
+.collect-box > b { font-size: 34px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; }
 .parcel-actions.is-center { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .parcel-actions.is-center .hide-sm { display: inline !important; }
 .parcel-line { display: flex; align-items: center; gap: 4px; padding-right: 10px; }

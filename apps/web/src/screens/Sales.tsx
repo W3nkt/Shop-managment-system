@@ -62,7 +62,7 @@ export function SalesList({ param }: { param?: string | null }) {
   const at = Math.min(page, pages - 1);
   const rows = shown.slice(at * PAGE, at * PAGE + PAGE);
   const showBranch = !branch && me.branches.length > 1;
-  const pay = (s: SaleRow) => (s.payment_type === 'cod' ? t('payCod') : s.payment_type === 'transfer' ? t('bankTransfer') : t('cash'));
+  const pay = (s: SaleRow) => (s.payment_type === 'cod' ? 'COD' : s.payment_type === 'transfer' ? t('bankTransfer') : t('cash'));
   const filters: [SalesFilter, string][] = [['all', t('allStatuses')], ['sold', t('soldPhonesChip')], ['store', t('inStore')], ['online', t('online')], ['out', t('st_returned')]];
 
   return (
@@ -110,7 +110,7 @@ export function SalesList({ param }: { param?: string | null }) {
                       )}
                       {s.deposit > 0 && !out(s) && (
                         <span className="small muted ellipsis">
-                          {t('orderDeposit')} {formatKip(s.deposit, phone)}{s.cod_amount ? ` · ${t('codRest')} ${formatKip(s.cod_amount, phone)}` : ''}
+                          {t('orderDeposit')} {formatKip(s.deposit, phone)}{s.cod_amount ? ` · COD ${formatKip(s.cod_amount, phone)}` : ''}
                         </span>
                       )}
                       {out(s) && (

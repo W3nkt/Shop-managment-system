@@ -7,6 +7,7 @@ import {
 } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { dateTime, fullDate, useApp } from '../lib/app';
+import { navigate } from '../lib/router';
 import { DEFAULT_WARRANTY, padBill, WARRANTY_CHOICES, warrantyLabel } from '../lib/bill';
 import { Alert, Badge, CardHead, Field, Kip, Segmented, Switch } from '../components/ui';
 import { CourierLogo } from '../components/CourierLogo';
@@ -17,8 +18,8 @@ import {
   AddressFields, BLANK_SHIP, BuyerFields, buyerIn, CourierPicker, digitsOf, kipInput, ModeCards, payFor, payOptions, rememberCourier,
   shipErrors, shipPayload, useCouriers, type SellMode, type ShipTo,
 } from '../components/Shipping';
-import { CancelOrderButton } from '../components/CancelOrder';
-import { ReceivedButton, hasProof } from '../components/ParcelSteps';
+import { BouncedButton, CancelOrderButton } from '../components/CancelOrder';
+import { ReceivedButton } from '../components/ParcelSteps';
 import { BillGadgets, cartGifts, cartLinesIn, cartProblem, cartTotal, cartUnits, GadgetCart, type CartLine } from './Gadgets';
 
 const LAST_WARRANTY = 'lastWarranty';
@@ -138,7 +139,7 @@ export function SellForm({ imei, branchId, salePrice, floorPrice, onDone }: {
 
       {withDeposit && (
         <Field label={t('orderDeposit')} icon={Wallet} optional={t('optional')} error={depositErr}
-          hint={dep > 0 && !depositErr ? `${t('codRest')}: ${formatKip(total - dep)}` : t('depositHint')}>
+          hint={dep > 0 && !depositErr ? `COD: ${formatKip(total - dep)}` : t('depositHint')}>
           <input inputMode="numeric" value={deposit} placeholder="500,000" onChange={(e) => setDeposit(kipInput(e.target.value))} />
         </Field>
       )}
@@ -219,9 +220,8 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
   const refunded = !!sale.refunded_at;
   const [photos, setPhotos] = useState(sale.delivery_photos ?? []);
   useEffect(() => setPhotos(sale.delivery_photos ?? []), [sale.delivery_photos]);
-  const packed = hasProof(photos);
   const lines = sale.gadgets ?? [];
-  const payLabel = sale.payment_type === 'cod' ? t('payCod') : sale.payment_type === 'transfer' ? t('bankTransfer') : t('cash');
+  const payLabel = sale.payment_type === 'cod' ? 'COD' : sale.payment_type === 'transfer' ? t('bankTransfer') : t('cash');
   const phone = online ? sale.receiver_phone : sale.customer_phone;
   const person = online ? sale.receiver_name : sale.customer_name;
   const act = async (fn: () => Promise<unknown>, ok: string) => {
@@ -245,7 +245,7 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
         {lines.length > 0 && <div className="mini-stat"><span><ReceiptText size={13} /> {t('billTotal')}</span><b><Kip value={billTotal(sale)} /></b></div>}
         <div className="mini-stat"><span><HandCoins size={13} /> {t('payment')}</span><b>{payLabel}</b></div>
         {sale.deposit > 0 && <div className="mini-stat"><span><Wallet size={13} /> {t('orderDeposit')}</span><b><Kip value={sale.deposit} /></b></div>}
-        {sale.deposit > 0 && sale.cod_amount != null && <div className="mini-stat"><span><Truck size={13} /> {t('codRest')}</span><b><Kip value={sale.cod_amount} /></b></div>}
+        {sale.deposit > 0 && sale.cod_amount != null && <div className="mini-stat"><span><Truck size={13} /> COD</span><b><Kip value={sale.cod_amount} /></b></div>}
         {refunded && sale.return_fee ? <div className="mini-stat"><span><Undo2 size={13} /> {t('shopKeeps')}</span><b className="t-success"><Kip value={sale.return_fee} /></b></div> : null}
         {sale.courier && (
           <div className="mini-stat"><span><Truck size={13} /> {t('courier')}</span>
@@ -283,7 +283,6 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
         <div className="line-section">
           <span className="line-section-title"><Camera size={15} aria-hidden /> {t('parcelPhotos')}</span>
           <ParcelPhotos deliveryId={sale.delivery_id} photos={photos} onChange={setPhotos} />
-          {sale.delivery_status === 'out_for_delivery' && !packed && <p className="field-hint t-warn">{t('needPackedPhoto')}</p>}
         </div>
       )}
       {sale.delivery_id && sale.delivery_status === 'packed' && !refunded && (
@@ -292,11 +291,17 @@ export function SaleCard({ sale, imei, onDone, onWarranty, autoPrint = false, on
       )}
       {sale.delivery_id && sale.delivery_status === 'out_for_delivery' && (
         <div className="row gap-s">
-          <ReceivedButton name={sale.product_name ?? lines.map((g) => g.name).join(', ')} cod={!!sale.cod_amount} disabled={busy || !packed}
+          <ReceivedButton name={sale.product_name ?? lines.map((g) => g.name).join(', ')} cod={!!sale.cod_amount} disabled={busy}
             onConfirm={() => act(() => api.markReceivedByBuyer(sale.delivery_id!), `${t('receivedByBuyer')} ✓`)} />
-          <CancelOrderButton reserved={false} busy={busy} paid={Math.max(0, sale.total - (sale.cod_amount ?? 0))}
-            onConfirm={(pct) => act(() => api.markDeliveryFailed(sale.delivery_id!, undefined, pct), `${t('markFailed')} ✓`)} />
+          <BouncedButton busy={busy} price={sale.price || sale.total} cod={sale.cod_amount ?? 0} paid={Math.max(0, sale.total - (sale.cod_amount ?? 0))}
+            onConfirm={(pct) => act(() => api.markDeliveryReturned(sale.delivery_id!, pct), `${t('markFailed')} ✓`)} />
         </div>
+      )}
+      {sale.delivery_status === 'returning' && (
+        <Alert tone="warn">
+          <b>{t('markFailed')}</b>
+          <div style={{ marginTop: 8 }}><button type="button" className="btn sm" onClick={() => navigate('cod', 'delivering')}>{t('bouncedFinish')}</button></div>
+        </Alert>
       )}
       {err && <Alert>{err}</Alert>}
       {!refunded && (
@@ -330,7 +335,7 @@ function ReservedActions({ deliveryId, tracking, busy, onAct, paid }: {
       </Field>
       <div className="row gap-s">
         <button className="btn primary grow" disabled={busy}><Send size={18} /> {t('shipNow')}</button>
-        <CancelOrderButton reserved busy={busy} paid={paid}
+        <CancelOrderButton busy={busy} paid={paid}
           onConfirm={(pct) => onAct(() => api.markDeliveryFailed(deliveryId, 'reservation cancelled', pct), t('reserveCancelled'))} />
       </div>
     </form>

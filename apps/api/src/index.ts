@@ -487,6 +487,27 @@ app.post('/deliveries/:id/failed', async (c) => {
   return c.json({ ok: true });
 });
 
+// The buyer sent the parcel back: it is on its way to the shop. A deposit stays with the shop; fee_pct (15, 20 or 30% of
+// the phone's price, 0 for the deposit only) counts it in, and the buyer transfers the rest.
+app.post('/deliveries/:id/returned', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json({ error: 'delivery not found' }, 404);
+  const { fee_pct } = await c.req.json<{ fee_pct?: unknown }>().catch(() => ({ fee_pct: undefined }));
+  const pct = Number(fee_pct ?? 0);
+  if (![0, 15, 20, 30].includes(pct)) return c.json(bad('the shop keeps 15, 20 or 30%').body, 400);
+  const r = await rpc(c.var.db, 'mark_delivery_returned', { p_delivery_id: c.req.param('id'), p_fee_pct: pct });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
+});
+
+// It is back in the shop and what the buyer owed is paid. problem: the phone goes to repair; none: back on sale.
+app.post('/deliveries/:id/returned/finish', async (c) => {
+  if (!UUID.test(c.req.param('id'))) return c.json({ error: 'delivery not found' }, 404);
+  const { problem } = await c.req.json<{ problem?: string }>().catch(() => ({ problem: undefined }));
+  const r = await rpc(c.var.db, 'finish_delivery_returned', { p_delivery_id: c.req.param('id'), p_problem: text(problem) || null });
+  if (r.error) { const f = fail(r.error); return c.json(f.body, f.status); }
+  return c.json(r.data);
+});
+
 // Warranty: check a bill (the receipt's QR code, or a bill number of your branch),
 // record a buyer's claim, and close it when the shop has dealt with it.
 app.get('/warranty/:code', async (c) => {

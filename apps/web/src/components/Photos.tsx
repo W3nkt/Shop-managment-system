@@ -84,6 +84,9 @@ const KIND: Record<ParcelPhotoKind, { label: 'photoPacked' | 'delivering' | 'rec
   completed: { label: 'completed', icon: CircleCheck },
 };
 
+/** A step's photos. Packing is no step any more: photos of it show with those of the parcel on its way. */
+const ofStep = (p: ParcelPhoto, kind: ParcelPhotoKind) => p.kind === kind || (kind === 'delivering' && p.kind === 'packed');
+
 /** One kind of a parcel's photos, and the box to add one. photos: all of the parcel's. */
 export function ParcelPhotoSlot({ deliveryId, kind, photos, onChange }: {
   deliveryId: string; kind: ParcelPhotoKind; photos: ParcelPhoto[]; onChange: (p: ParcelPhoto[]) => void;
@@ -115,7 +118,7 @@ export function ParcelPhotoSlot({ deliveryId, kind, photos, onChange }: {
   };
   return (
     <div className="pp-row">
-      {photos.filter((p) => p.kind === kind).map((p) => (
+      {photos.filter((p) => ofStep(p, kind)).map((p) => (
         <span key={p.id} className="pp-item">
           <Photo bucket="parcel-photos" path={p.path} className="pp-thumb"
             alt={`${title} · ${dateTime(p.at, lang)}${p.by ? ` · ${p.by}` : ''}`} />
@@ -150,8 +153,8 @@ export function ParcelPhotos({ deliveryId, photos, onChange }: {
 
   return (
     <div className="parcel-photos">
-      {(['packed', 'delivering', 'delivered', 'completed'] as const).map((kind) => {
-        const mine = list.filter((p) => p.kind === kind);
+      {(['delivering', 'delivered', 'completed'] as const).map((kind) => {
+        const mine = list.filter((p) => ofStep(p, kind));
         const Icon = KIND[kind].icon;
         const title = t(KIND[kind].label);
         return (

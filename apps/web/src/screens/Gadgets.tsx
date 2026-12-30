@@ -1286,7 +1286,7 @@ export function SellGadgets() {
   );
 
   const payChoices: { id: Pay; label: string }[] = online
-    ? [{ id: 'transfer', label: t('payTransfer') }, { id: 'cod', label: t('payCod') }, { id: 'baht', label: t('payBaht') }]
+    ? [{ id: 'transfer', label: t('payTransfer') }, { id: 'cod', label: 'COD' }, { id: 'baht', label: t('payBaht') }]
     : [{ id: 'cash', label: t('cash') }, { id: 'transfer', label: t('payTransfer') }, { id: 'baht', label: t('payBaht') }];
 
   const form = (
@@ -1306,7 +1306,7 @@ export function SellGadgets() {
       </div>
       {online && pay === 'cod' && (
         <Field label={t('orderDeposit')} icon={Banknote} optional={t('optional')} error={depositErr}
-          hint={dep > 0 && !depositErr ? `${t('codRest')}: ${formatKip(total - dep)}` : t('depositHint')}>
+          hint={dep > 0 && !depositErr ? `COD: ${formatKip(total - dep)}` : t('depositHint')}>
           <input inputMode="numeric" value={deposit} placeholder="500,000" onChange={(e) => setDeposit(reformat(e.target.value))} />
         </Field>
       )}
