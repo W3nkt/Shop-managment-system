@@ -1,18 +1,19 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowRightLeft, Banknote, Camera, LoaderCircle, NotebookPen, PackagePlus, ScanBarcode, Store, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRightLeft, Banknote, Camera, LoaderCircle, NotebookPen, PackagePlus, PackageSearch, ScanBarcode, Search, Store, X } from 'lucide-react';
 import { formatKip, type Device, type Gadget } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { useApp, useLoad } from '../lib/app';
 import { navigate } from '../lib/router';
-import { STATUS_META } from '../lib/status';
-import { Alert, CardHead, EmptyState, Field, SubHeader, toast } from '../components/ui';
+import { conditionKey, STATUS_META, storageLabel } from '../lib/status';
+import { Alert, CardHead, EmptyState, Field, Skeleton, SubHeader, toast } from '../components/ui';
 import { Select } from '../components/Select';
 import { ScannerModal, imeiIn, useScanGun } from '../components/Scanner';
-import { PhoneArt } from '../components/PhoneArt';
-import { GadgetIcon } from './Gadgets';
+import { ColourDot, PhoneArt } from '../components/PhoneArt';
+import { groupByModel, type Group } from '../components/ModelCard';
+import { GadgetIcon, GadgetTiles, PickTile, StockKinds } from './Gadgets';
 
-// Stock → Move to branch: scan phones (IMEI) and gadgets (barcode) into a list,
-// pick where they go, and what moving them cost. The fee is added to their cost,
+// Stock → Move to branch: scan phones (IMEI) and gadgets (barcode) into a list, or
+// tap them in the branch's stock (one tap, one piece), pick where they go, and what moving them cost. The fee is added to their cost,
 // shared by what each one cost, so the lowest price covers it.
 
 /** Phones that can move: on sale, or not yet (checks, repair, back from a buyer). */
@@ -43,6 +44,21 @@ export function MoveScreen() {
   const [fresh, setFresh] = useState<string | null>(null);
   const stock = useLoad(() => (from ? api.gadgets({ branch: from }) : Promise.resolve({ gadgets: [] as Gadget[] })), [from]);
   const gadgets = stock.data?.gadgets ?? [];
+  // The branch's phones on sale, oldest first. The others that can move are scanned.
+  const phoneStock = useLoad(() => (from ? api.devices({ status: 'in_stock', branch: from }) : Promise.resolve({ devices: [] as Device[] })), [from]);
+  const products = useLoad(() => api.products(), []);
+  const [kind, setKind] = useState<'phones' | 'gadgets'>('phones');
+  const [query, setQuery] = useState('');
+  const groups = useMemo(() => {
+    const byId = new Map((products.data?.products ?? []).map((p) => [p.id, p]));
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const found = (phoneStock.data?.devices ?? []).filter((d) => {
+      const p = byId.get(d.product_id);
+      const text = `${d.product_name} ${p ? `${p.model} ${storageLabel(p.storage_gb)} ${p.colour}` : ''} ${d.imei} ${d.imei2 ?? ''}`.toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+    return groupByModel(found, byId).sort((a, b) => b.devices.length - a.devices.length || a.name.localeCompare(b.name));
+  }, [phoneStock.data, products.data, query]);
   const branchName = (id: string) => me.branches.find((b) => b.id === id)?.name ?? '';
   useEffect(() => { if (!fresh) return; const h = setTimeout(() => setFresh(null), 400); return () => clearTimeout(h); }, [fresh]);
 
@@ -55,6 +71,14 @@ export function MoveScreen() {
     if (have >= g.qty) return toast(`${t('gOnlyLeft').replace('{n}', String(g.qty))} · ${g.full_name}`, 'danger');
     put(cur ? now.current.map((i) => (i === cur ? { ...cur, qty: have + 1 } : i)) : [...now.current, { kind: 'gadget', key: g.id, gadget: g, qty: 1 }]);
     setFresh(g.id);
+  };
+
+  /** A tap on a model adds its oldest phone that is not in the list yet. */
+  const addPhoneOf = (g: Group) => {
+    const d = g.devices.find((x) => !now.current.some((i) => i.key === x.imei));
+    if (!d) return toast(`${t('gOnlyLeft').replace('{n}', String(g.devices.length))} · ${g.name}`, 'danger');
+    put([...now.current, { kind: 'phone', key: d.imei, device: d }]);
+    setFresh(d.imei);
   };
 
   /** One scan or typed code: a gadget's barcode, else a phone's IMEI. */
@@ -90,6 +114,12 @@ export function MoveScreen() {
     return i.kind === 'gadget' && i.qty > 1 ? [{ ...i, qty: i.qty - 1 }] : [];
   }));
 
+  /** − on a model takes off the phone of it that was added last. */
+  const removePhoneOf = (g: Group) => {
+    const last = now.current.filter((i) => g.devices.some((d) => d.imei === i.key)).pop();
+    if (last) remove(last.key);
+  };
+
   const phones = items.filter((i): i is Extract<Item, { kind: 'phone' }> => i.kind === 'phone');
   const gs = items.filter((i): i is Extract<Item, { kind: 'gadget' }> => i.kind === 'gadget');
   const units = gs.reduce((a, i) => a + i.qty, 0);
@@ -111,11 +141,13 @@ export function MoveScreen() {
       setFee('');
       setNote('');
       stock.reload();
+      phoneStock.reload();
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   };
 
   const toOptions = me.branches.filter((b) => b.id !== from).map((b) => ({ value: b.id, label: b.name }));
-  const pickable = gadgets.filter((g) => g.qty > 0).map((g) => ({ value: g.id, label: g.full_name, hint: `${g.qty} ${t('pcs')}`, keywords: g.barcode ?? '' }));
+  const pickable = gadgets.filter((g) => g.qty > 0);
+  const picked = new Map(items.map((i) => [i.key, i.kind === 'gadget' ? i.qty : 1]));
 
   return (
     <>
@@ -151,11 +183,49 @@ export function MoveScreen() {
               <button type="button" className="btn primary" disabled={!from} onClick={() => setScanning(true)}><Camera size={18} /> {t('scan')}</button>
             </div>
             <p className="scan-ready">{t('scannerReady')}{looking > 0 && <LoaderCircle className="spin" size={14} aria-hidden />}</p>
-            {pickable.length > 0 && (
-              <Select searchable value="" onChange={(id) => { const g = gadgets.find((x) => x.id === id); if (g) addGadget(g); }}
-                options={pickable} placeholder={`+ ${t('pickGadget')}`} searchPlaceholder={t('gSearch')} label={t('pickGadget')} aria-label={t('pickGadget')} />
-            )}
           </section>
+
+          {from && (
+            <section className="card">
+              <CardHead icon={PackageSearch} title={t('movePick')} />
+              <StockKinds value={kind} onChange={setKind} />
+              {kind === 'gadgets' ? (
+                <>
+                  {stock.error && <Alert>{stock.error}</Alert>}
+                  <GadgetTiles gadgets={pickable} loading={stock.loading} count={(id) => picked.get(id) ?? 0} onAdd={addGadget} onLess={(g) => remove(g.id)} />
+                </>
+              ) : (
+                <>
+                  <p className="field-hint">{t('movePickHint')}</p>
+                  <div className="control searchbar with-icon with-trailing">
+                    <Search className="control-icon" size={18} aria-hidden />
+                    <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('search')} aria-label={t('search')} autoComplete="off"
+                      onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} />
+                    {query && (
+                      <div className="control-trailing">
+                        <button type="button" className="icon-btn sm" onClick={() => setQuery('')} aria-label={t('clearSearch')}><X size={18} /></button>
+                      </div>
+                    )}
+                  </div>
+                  {phoneStock.error && <Alert>{phoneStock.error}</Alert>}
+                  {phoneStock.loading ? <Skeleton rows={2} height={150} /> : groups.length > 0 ? (
+                    <div className="g-tiles two">
+                      {groups.map((g) => {
+                        const p = g.product;
+                        return (
+                          <PickTile key={g.id} name={p?.model ?? g.name} n={g.devices.filter((d) => picked.has(d.imei)).length}
+                            art={<span className="g-tile-art"><PhoneArt model={p?.model ?? g.name} colour={p?.colour ?? g.name} size={46} /></span>}
+                            sub={p && <>{storageLabel(p.storage_gb)} · <ColourDot colour={p.colour} model={p.model} size={10} /> {p.colour}<br />{[t(conditionKey(p.condition)), p.region_code].filter(Boolean).join(' · ')}</>}
+                            price={p?.sale_price != null ? formatKip(p.sale_price, true) : '–'} left={t('gNLeft').replace('{n}', String(g.devices.length))}
+                            onAdd={() => addPhoneOf(g)} onLess={() => removePhoneOf(g)} />
+                        );
+                      })}
+                    </div>
+                  ) : !phoneStock.error && <EmptyState icon={PackageSearch} title={query.trim() ? t('noMatch') : t('noData')} />}
+                </>
+              )}
+            </section>
+          )}
 
           <section className="card">
             <CardHead icon={PackagePlus} title={`${t('moveItems')} · ${phones.length + units}`} />

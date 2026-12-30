@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Aperture, ArrowRightLeft, Banknote, BatteryCharging, ChevronUp, CircleCheck, Bell, Cable, Camera, ClipboardList, Factory, Gift, Hash, Headphones, Info, LoaderCircle,
   Minus, PackagePlus, PackageSearch, Pencil, PlugZap, Plus, Printer, Puzzle, Receipt, RectangleVertical, ScanBarcode,
@@ -60,8 +60,8 @@ export function GadgetIcon({ category, size = 40 }: { category: GadgetCategory; 
   );
 }
 
-/** Phones or gadgets, at the top of the Stock tab. */
-export function StockKinds({ value }: { value: 'phones' | 'gadgets' }) {
+/** Phones or gadgets, at the top of the Stock tab. With `onChange` it switches in place instead of opening the other page. */
+export function StockKinds({ value, onChange }: { value: 'phones' | 'gadgets'; onChange?: (k: 'phones' | 'gadgets') => void }) {
   const { t } = useApp();
   // Each kind keeps its own colour (phones blue, gadgets violet), so the open one reads at a glance.
   const kinds = [
@@ -73,7 +73,7 @@ export function StockKinds({ value }: { value: 'phones' | 'gadgets' }) {
       {kinds.map((k) => (
         <button key={k.id} type="button" role="tab" aria-selected={value === k.id}
           className={`kind-tab kind-${k.id}${value === k.id ? ' on' : ''}`}
-          onClick={() => navigate('stock', k.id === 'gadgets' ? 'gadgets' : null)}>
+          onClick={() => (onChange ? onChange(k.id) : navigate('stock', k.id === 'gadgets' ? 'gadgets' : null))}>
           <span className="kind-icon"><k.icon size={18} aria-hidden /></span>
           <span>{k.label}</span>
         </button>
@@ -977,30 +977,58 @@ function TilePhoto({ path, category }: { path: string; category: GadgetCategory 
   return url ? <img className="g-tile-photo" src={url} alt="" loading="lazy" /> : <span className="g-tile-photo skeleton" />;
 }
 
-/** One gadget to tap: its photo or icon, its price and how many are left. `n`: how many are on the bill. */
-function GadgetTile({ g, n, onAdd }: { g: Gadget; n: number; onAdd: (g: Gadget) => void }) {
+/** One thing to tap: a tap adds one. `n`: how many are chosen. With `onLess`, a − on the tile takes one off. */
+export function PickTile({ art, name, sub, price, left, leftTone = 'muted', n, disabled, onAdd, onLess }: {
+  art: ReactNode; name: string; sub?: ReactNode; price: string; left: string; leftTone?: string; n: number; disabled?: boolean;
+  onAdd: () => void; onLess?: () => void;
+}) {
+  const { t } = useApp();
+  const tile = (
+    <button type="button" className={`g-tile${n ? ' is-on' : ''}`} disabled={disabled} onClick={onAdd}
+      aria-label={`${name}, ${price}${n ? `, × ${n}` : ''}`}>
+      <span className="g-tile-top">
+        {art}
+        {n > 0 && !onLess && <span className="g-tile-n tnum">× {n}</span>}
+      </span>
+      <span className="g-tile-name">{name}{sub && <small>{sub}</small>}</span>
+      <span className="g-tile-foot">
+        <b className="tnum">{price}</b>
+        <span className={leftTone}>{left}</span>
+      </span>
+    </button>
+  );
+  if (!onLess) return tile;
+  // The − sits over the tile, not in it: a button cannot hold another.
+  return (
+    <div className="g-tile-box">
+      {tile}
+      {n > 0 && (
+        <span className="g-tile-less">
+          <button type="button" onClick={onLess} aria-label={`${t('less')} · ${name}`} title={t('less')}><Minus size={18} aria-hidden /></button>
+          <b className="tnum">{n}</b>
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** One gadget to tap: its photo or icon, its price and how many are left. */
+function GadgetTile({ g, n, onAdd, onLess }: { g: Gadget; n: number; onAdd: (g: Gadget) => void; onLess?: (g: Gadget) => void }) {
   const { t } = useApp();
   const out = g.qty < 1;
   return (
-    <button type="button" className={`g-tile${n ? ' is-on' : ''}`} disabled={out} onClick={() => onAdd(g)}
-      aria-label={`${g.full_name}, ${priceOf(g)}${n ? `, × ${n}` : ''}`}>
-      <span className="g-tile-top">
-        {g.photo_path ? <TilePhoto path={g.photo_path} category={g.category} /> : <GadgetIcon category={g.category} size={48} />}
-        {n > 0 && <span className="g-tile-n tnum">× {n}</span>}
-      </span>
-      <span className="g-tile-name">{g.full_name}</span>
-      <span className="g-tile-foot">
-        <b className="tnum">{priceOf(g)}</b>
-        <span className={out ? 't-danger' : isLow(g) ? 't-warn' : 'muted'}>{out ? t('outOfStock') : t('gNLeft').replace('{n}', String(g.qty))}</span>
-      </span>
-    </button>
+    <PickTile name={g.full_name} price={priceOf(g)} n={n} disabled={out} onAdd={() => onAdd(g)} onLess={onLess && (() => onLess(g))}
+      art={g.photo_path ? <TilePhoto path={g.photo_path} category={g.category} /> : <GadgetIcon category={g.category} size={48} />}
+      left={out ? t('outOfStock') : t('gNLeft').replace('{n}', String(g.qty))} leftTone={out ? 't-danger' : isLow(g) ? 't-warn' : 'muted'} />
   );
 }
 const priceOf = (g: Gadget) => (g.sale_price != null ? formatKip(g.sale_price) : '–');
 
 /** Search, the categories and every gadget as a tile: a tap adds one. Out of stock ones last. */
-function GadgetTiles({ gadgets, loading, count, onAdd, onScan }: {
-  gadgets: Gadget[]; loading: boolean; count: (id: string) => number; onAdd: (g: Gadget) => void; onScan?: () => void;
+export function GadgetTiles({ gadgets, loading, count, onAdd, onLess, onScan }: {
+  gadgets: Gadget[]; loading: boolean; count: (id: string) => number; onAdd: (g: Gadget) => void;
+  /** Gives each tile a − too, two tiles to a row. */
+  onLess?: (g: Gadget) => void; onScan?: () => void;
 }) {
   const { t } = useApp();
   const [q, setQ] = useState('');
@@ -1040,7 +1068,7 @@ function GadgetTiles({ gadgets, loading, count, onAdd, onScan }: {
       {loading ? <Skeleton rows={2} height={150} /> : !shown.length ? (
         <div className="card"><EmptyState icon={PackageSearch} title={gadgets.length ? t('noMatch') : t('gNone')} /></div>
       ) : (
-        <div className="g-tiles">{shown.map((g) => <GadgetTile key={g.id} g={g} n={count(g.id)} onAdd={onAdd} />)}</div>
+        <div className={onLess ? 'g-tiles two' : 'g-tiles'}>{shown.map((g) => <GadgetTile key={g.id} g={g} n={count(g.id)} onAdd={onAdd} onLess={onLess} />)}</div>
       )}
     </div>
   );
