@@ -7,24 +7,26 @@ import {
 } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { dateTime, useApp } from '../lib/app';
-import { ageTone, conditionKey, STATUS_META } from '../lib/status';
+import { ageTone, conditionLabel, phoneName, STATUS_META } from '../lib/status';
 import { Alert, Badge, CardHead, CopyButton, EmptyState, Field, Kip, PageHeader, Segmented, StatusPill, toast } from '../components/ui';
 import { PhoneArt } from '../components/PhoneArt';
 import { Select } from '../components/Select';
 import { ScannerModal } from '../components/Scanner';
-import { billCodeIn, billNumberIn } from '../lib/bill';
+import { billCodeIn, billNumberIn, padBill, printedCode } from '../lib/bill';
 import { ReturnForm, SaleCard, SellForm } from './Sell';
 import { openGadgetSale } from './Gadgets';
 import { OpenClaimsCard, WarrantyPanel } from './Warranty';
 
 type Found = { device: Device; events: { from_status: string | null; to_status: string; at: string; note: string | null }[]; sale: DeviceSale | null };
+/** A bill code or number as the receipt prints it. */
+const billText = (code: string) => (code.includes('-') ? printedCode(code) : padBill(code));
 const isStatus = (s: string | null): s is DeviceStatus => !!s && (DEVICE_STATUSES as readonly string[]).includes(s);
 
 // Find a phone by IMEI (camera, USB scanner or typing) and act on it, or check
 // a bill when a buyer claims the warranty (its QR code or its number).
 export function ScanScreen({ imei: fromRoute, bill: billRoute }: { imei: string | null; bill: string | null }) {
   const { t, me, lang } = useApp();
-  const [imei, setImei] = useState(fromRoute ?? billRoute ?? '');
+  const [imei, setImei] = useState(fromRoute ?? (billRoute ? billText(billRoute) : ''));
   const [found, setFound] = useState<Found | null>(null);
   const [bill, setBill] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -40,7 +42,7 @@ export function ScanScreen({ imei: fromRoute, bill: billRoute }: { imei: string 
     const v = normalizeImei(raw);
     const code = billCodeIn(raw) ?? (v.length === 15 ? null : billNumberIn(raw));
     if (code) {
-      setImei(code);
+      setImei(billText(code));
       setBill(code);
       history.replaceState(null, '', `#/w/${code}`);
       return;
@@ -85,7 +87,7 @@ export function ScanScreen({ imei: fromRoute, bill: billRoute }: { imei: string 
             <form className="row gap-s" onSubmit={(e) => { e.preventDefault(); lookup(imei); }}>
               <div className="control searchbar with-icon grow">
                 <ScanBarcode className="control-icon" size={20} aria-hidden />
-                <input className="mono" inputMode="numeric" autoFocus={!fromRoute && !billRoute} placeholder={t('scanImeiOrBill')} value={imei}
+                <input className="mono" inputMode="text" autoCapitalize="characters" autoCorrect="off" spellCheck={false} autoFocus={!fromRoute && !billRoute} placeholder={t('scanImeiOrBill')} value={imei}
                   autoComplete="off" onChange={(e) => setImei(e.target.value)} aria-label={t('scanImeiOrBill')} enterKeyHint="search" />
               </div>
               <button className="btn primary lg" disabled={busy} aria-label={t('find')}>
@@ -103,12 +105,12 @@ export function ScanScreen({ imei: fromRoute, bill: billRoute }: { imei: string 
               <div className="found-head">
                 <span className="model-art"><PhoneArt model={d.product_name} colour={d.product_name} size={64} /></span>
                 <div className="grow" style={{ minWidth: 0 }}>
-                  <h2 style={{ fontSize: 18 }}>{d.product_name}</h2>
+                  <h2 style={{ fontSize: 18 }}>{phoneName(d)}</h2>
                   <div className="row gap-xs muted small"><span className="mono">{d.imei}</span><CopyButton text={d.imei} /></div>
                   {d.imei2 && <div className="row gap-xs muted small"><span className="mono">IMEI2 {d.imei2}</span><CopyButton text={d.imei2} /></div>}
                   <div className="row gap-s wrap" style={{ marginTop: 6 }}>
                     <StatusPill status={d.status} />
-                    <Badge>{t(conditionKey(d.condition))}</Badge>
+                    <Badge>{conditionLabel(d, t)}</Badge>
                   </div>
                 </div>
               </div>

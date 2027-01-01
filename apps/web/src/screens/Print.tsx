@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { Bluetooth, BluetoothSearching, ImageDown, LoaderCircle, Phone, Printer, ReceiptText, ShieldCheck, Sticker, UserRound, Usb, Wifi } from 'lucide-react';
 import { formatKip, formatThb, placeLabel, type Bill, type DeviceSale, type ReceiptPrinter } from '@stock/shared';
 import { dateTime, fullDate, SHOP_FILE, SHOP_NAME, useApp } from '../lib/app';
-import { billUrl, padBill, phoneUrl, warrantyLabel } from '../lib/bill';
+import { billUrl, padBill, phoneUrl, printedCode, warrantyLabel } from '../lib/bill';
 import { printElement } from '../lib/print';
 import { applePhone, billCanvas, billPicture, savePicture, touchScreen } from '../lib/billImage';
 import {
@@ -12,7 +12,7 @@ import { api } from '../lib/supabase';
 import { inApp } from '../lib/nativeapp';
 import { lastWifiPrinter, onUsb, printOnWifi, rememberWifiPrinter, waysTo, type Way } from '../lib/wifiprinter';
 import { printProblem } from './ReceiptPrinter';
-import { conditionKey } from '../lib/status';
+import { conditionLabel, phoneName } from '../lib/status';
 import { Alert, Modal, Segmented, toast } from '../components/ui';
 import { CourierLogo } from '../components/CourierLogo';
 import { Qr } from '../components/Qr';
@@ -59,8 +59,8 @@ export function PrintModal({ open, onClose, sale, start = 'receipt' }: {
   const shown: PrintDoc = online ? doc : 'receipt';
   const papers = PAPERS[shown];
   const paper = papers.find((p) => p.id === picked[shown]) ?? papers[0];
-  // The saved PDF's name, e.g. AibTubVaj_RW000004 (receipt & warranty) or AibTubVaj_parcel000004.
-  const fileName = `${SHOP_FILE}_${shown === 'receipt' ? 'RW' : 'parcel'}${padBill(sale.bill_no)}`;
+  // The saved PDF's name, e.g. AibTubVaj_RW_TVM-7K3Q (receipt & warranty) or AibTubVaj_parcel_TVM-7K3Q.
+  const fileName = `${SHOP_FILE}_${shown === 'receipt' ? 'RW' : 'parcel'}_${padBill(sale.bill_no)}`;
 
   useLayoutEffect(() => { if (open) setDoc(start); }, [open, start]);
 
@@ -147,7 +147,7 @@ export function PrintModal({ open, onClose, sale, start = 'receipt' }: {
   return (
     <>
     <Modal open={open} onClose={onClose} size="lg" icon={Printer} title={t('printTitle')}
-      subtitle={`${t('billNo')} ${padBill(sale.bill_no)} · ${isPhone(sale) ? sale.product_name : linesOf(sale).map((g) => g.name).join(', ')}`}
+      subtitle={`${t('billNo')} ${padBill(sale.bill_no)} · ${isPhone(sale) ? phoneName(sale) : linesOf(sale).map((g) => g.name).join(', ')}`}
       footer={
         <>
           <button type="button" className="btn ghost hide-sm" onClick={onClose}>{t('close')}</button>
@@ -374,7 +374,7 @@ export function Receipt({ sale }: { sale: Bill }) {
   const buyerPhone = online ? sale.receiver_phone ?? sale.customer_phone : sale.customer_phone;
   const buyer = [buyerName, buyerPhone].filter(Boolean).join(' · ');
   const condition = phone ? [
-    t(conditionKey(phone.condition)),
+    conditionLabel(phone, t),
     phone.grade ? `${t('grade')} ${phone.grade}` : null,
     phone.battery_health != null ? `${t('batteryShort')} ${phone.battery_health}%` : null,
   ].filter(Boolean).join(' · ') : '';
@@ -401,7 +401,7 @@ export function Receipt({ sale }: { sale: Bill }) {
       {phone && (
         <>
           <div className="rc-item">
-            <b>{phone.product_name}</b>
+            <b>{phoneName(phone)}</b>
             <div className="rc-mono">IMEI {phone.imei}</div>
             <div>{condition}</div>
           </div>
@@ -459,7 +459,7 @@ export function Receipt({ sale }: { sale: Bill }) {
       <div className="rc-qr">
         <Qr value={billUrl(sale.bill_code)} size="30mm" label={t('scanToCheck')} />
         <div className="rc-small">{t('scanToCheck')}</div>
-        <div className="rc-code">{sale.bill_code}</div>
+        <div className="rc-code">{printedCode(sale.bill_code)}</div>
       </div>
       <div className="rc-thanks">{t('thankYou')}</div>
     </div>
