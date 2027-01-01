@@ -193,12 +193,19 @@ app.get('/devices/:imei', async (c) => {
   if (list.error) { const f = fail(list.error); return c.json(f.body, f.status); }
   const device = (list.data as { imei: string; imei2?: string | null; id: string }[]).find((d) => d.imei === imei || d.imei2 === imei);
   if (!device) return c.json({ error: 'no phone with this IMEI' }, 404);
-  const pr = await c.var.db.from('products').select('sale_price,floor_price').eq('id', (device as { product_id?: string }).product_id ?? '').maybeSingle();
+  const pr = await c.var.db.from('products').select('sale_price,floor_price,model,storage_gb,colour,region_code').eq('id', (device as { product_id?: string }).product_id ?? '').maybeSingle();
   // The lowest price of this phone: its model's, or its cost plus the margin when that is higher.
   const floor = await rpc<number | null>(c.var.db, 'phone_floor', { p_imei: imei });
   Object.assign(device, { sale_price: pr.data?.sale_price ?? null, floor_price: floor.error ? pr.data?.floor_price ?? null : floor.data ?? null });
   const ev = await c.var.db.from('device_events').select('from_status,to_status,at,note').eq('device_id', device.id).order('at');
-  const sale = await rpc(c.var.db, 'device_sale', { p_imei: imei });
+  const sale = await rpc<Record<string, unknown> | null>(c.var.db, 'device_sale', { p_imei: imei });
+  // The phone's page and the receipt write its name from its parts, with its region code.
+  if (pr.data) {
+    const { model, storage_gb, colour, region_code } = pr.data;
+    const parts = { model, storage_gb, colour, region_code };
+    Object.assign(device, parts);
+    if (sale.data) Object.assign(sale.data, parts);
+  }
   return c.json({ device, events: ev.data ?? [], sale: sale.data ?? null });
 });
 

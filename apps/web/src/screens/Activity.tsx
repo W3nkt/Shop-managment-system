@@ -8,6 +8,7 @@ import {
 } from '@stock/shared';
 import { api } from '../lib/supabase';
 import { dateTime, fullDate, timeOf, useApp } from '../lib/app';
+import { padBill } from '../lib/bill';
 import { STATUS_META, type Tone } from '../lib/status';
 import { Alert, Avatar, Badge, EmptyState, Segmented, Skeleton, SubHeader } from '../components/ui';
 import { Select } from '../components/Select';
@@ -186,14 +187,14 @@ function entityLabel(entity: string, t: T) {
 function nameOf(i: ActivityItem) {
   const r = i.row ?? {};
   if (i.ref.device) return `${i.ref.device.name} · ${i.ref.device.imei}`;
-  return i.ref.gadget ?? str(r.name) ?? str(r.email) ?? str(r.key) ?? i.ref.product ?? (i.ref.bill_no ? `#${i.ref.bill_no}` : '');
+  return i.ref.gadget ?? str(r.name) ?? str(r.email) ?? str(r.key) ?? i.ref.product ?? (i.ref.bill_no ? padBill(i.ref.bill_no) : '');
 }
 
 /** The one-line summary of an action: its most telling row decides. */
 function headline(g: ActivityGroup, t: T, lang: Lang): { title: string; detail?: string } {
   const find = (entity: string, op?: string) => g.items.find((i) => i.entity === entity && (!op || i.op === op));
   const all = (entity: string, op?: string) => g.items.filter((i) => i.entity === entity && (!op || i.op === op));
-  const bill = (i: ActivityItem) => (i.ref.bill_no ? `${t('billNo')} ${i.ref.bill_no}` : null);
+  const bill = (i: ActivityItem) => (i.ref.bill_no ? `${t('billNo')} ${padBill(i.ref.bill_no)}` : null);
   const changed = (i: ActivityItem, k: string) => !!i.changes && k in i.changes;
 
   const cod = find('cod_settlements', 'insert');

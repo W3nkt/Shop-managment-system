@@ -30,7 +30,7 @@ export interface DayRange { from: string; to: string }
 export type Channel = 'walk_in' | 'online' | 'facebook' | 'tiktok' | 'other';
 export type PaymentType = 'cash' | 'transfer' | 'cod';
 
-export interface Device {
+export interface Device extends PhoneParts {
   id: string;
   imei: string;
   /** A dual-SIM phone's second IMEI. */
@@ -338,8 +338,16 @@ interface BillBase {
   delivery_photos: ParcelPhoto[];
 }
 
+/** The parts of a phone's name. Sent when one phone is opened, not in lists. */
+export interface PhoneParts {
+  model?: string;
+  storage_gb?: number;
+  colour?: string;
+  region_code?: string | null; // e.g. LL/A
+}
+
 /** A phone's latest sale: its bill, with the gadgets sold with it. */
-export interface DeviceSale extends BillBase {
+export interface DeviceSale extends BillBase, PhoneParts {
   kind: 'phone';
   imei: string;
   sale_price: number;

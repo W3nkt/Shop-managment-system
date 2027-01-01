@@ -2,7 +2,7 @@ import {
   BadgeCheck, ClipboardCheck, PackageCheck, PackageX, RotateCcw, ShieldExclamationPoint, Tag, Truck, Undo2, Wrench, PackageOpen,
   type LucideIcon,
 } from 'lucide-react';
-import type { Condition, DeviceStatus, TextKey } from '@stock/shared';
+import type { Condition, DeviceStatus, PhoneParts, TextKey } from '@stock/shared';
 
 export type Tone = 'neutral' | 'accent' | 'success' | 'info' | 'violet' | 'warn' | 'danger' | 'cyan';
 
@@ -22,6 +22,12 @@ export const STATUS_META: Record<DeviceStatus, { icon: LucideIcon; tone: Tone; l
 
 export const conditionKey = (c: Condition): TextKey => (c === 'new' ? 'condNew' : c === 'open_box' ? 'condOpenBox' : 'condUsed');
 export const storageLabel = (gb: number) => (gb >= 1024 ? `${gb / 1024} TB` : `${gb} GB`);
+/** "iPhone 15 (256GB): Blue", "iPhone 17 Pro (1TB): Silver". */
+export const phoneName = (p: PhoneParts & { product_name: string }) =>
+  p.model && p.storage_gb && p.colour ? `${p.model} (${storageLabel(p.storage_gb).replace(' ', '')}): ${p.colour}` : p.product_name;
+/** The condition with the region code: "Used (LL/A)". */
+export const conditionLabel = (p: PhoneParts & { condition: Condition }, t: (k: TextKey) => string) =>
+  t(conditionKey(p.condition)) + (p.region_code ? ` (${p.region_code})` : '');
 
 /** How long a phone has waited: fine, getting old, too old. */
 /** "1 day", "5 days". */
